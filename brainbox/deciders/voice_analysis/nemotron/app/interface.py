@@ -32,3 +32,11 @@ class INemotron:
         """Transcribes an audio stream in several languages at once (`auto` and the forced locales),
         yielding the results of `transcribe_stream`, each with `stream`, the language of its stream."""
         ...
+
+    @brainbox_endpoint(content_type='text/plain')
+    def build_lm(self, texts: list[str], locales: list[str], model: str | None = None) -> FileLike:
+        """Builds a 3-gram ARPA over the token ids of the model from `texts`, each closed with the tag of its locale
+        (`en-US` gives `<en-US>`). Write the texts as the decoder does, with capitals and punctuation: the tokens are
+        case-sensitive. The ARPA is returned, not saved: upload it into the models folder and name it in
+        `lm_filename` of a model spec."""
+        ...

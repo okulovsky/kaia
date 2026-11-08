@@ -1,18 +1,34 @@
 diff --git a/include/nemo_speech/asr.h b/include/nemo_speech/asr.h
-index 70ceace..7c8b3ae 100644
+index 70ceace..2d0adc9 100644
 --- a/include/nemo_speech/asr.h
 +++ b/include/nemo_speech/asr.h
-@@ -78,6 +78,8 @@ typedef struct nemo_speech_asr_streaming_config {
- typedef struct nemo_speech_asr_decoder_config {
-     size_t size;
-     nemo_speech_asr_decoder_kind kind;
-+    // RNNT models: a token-level ARPA for shallow fusion in the greedy decoder,
-+    // weighted by lm_weight. kind and the other fields do not apply to them.
-     const char* flashlight_lm;
-     const char* flashlight_lexicon;
-     const char* flashlight_tokenizer;
+@@ -90,6 +90,9 @@ typedef struct nemo_speech_asr_decoder_config {
+     // word's score on every emission, so an unbounded value makes the word
+     // repeat spuriously; this caps it. 0 keeps the default (10.0).
+     double max_boost;
++    // RNNT models: a token-level ARPA for shallow fusion in the greedy decoder, and its weight.
++    const char* rnnt_lm;
++    double rnnt_lm_weight;
+ } nemo_speech_asr_decoder_config;
+ 
+ typedef struct nemo_speech_asr_vad_config {
+diff --git a/src/asr/c_api.cpp b/src/asr/c_api.cpp
+index 1ea3997..560b803 100644
+--- a/src/asr/c_api.cpp
++++ b/src/asr/c_api.cpp
+@@ -111,6 +111,10 @@ to_config(const nemo_speech_asr_recognizer_config* c) {
+             cfg.decoder.word_insertion_score = d->word_insertion_score;
+         if (HAS_FIELD(d, nemo_speech_asr_decoder_config, max_boost) && d->max_boost > 0)
+             cfg.decoder.max_boost = d->max_boost;
++        if (HAS_FIELD(d, nemo_speech_asr_decoder_config, rnnt_lm))
++            cfg.decoder.rnnt_lm_path = str_or_empty(d->rnnt_lm);
++        if (HAS_FIELD(d, nemo_speech_asr_decoder_config, rnnt_lm_weight))
++            cfg.decoder.rnnt_lm_weight = d->rnnt_lm_weight;
+         if (!cfg.decoder.lm_path.empty())
+             cfg.decoder.kind = asr_core::DecoderConfig::Kind::Flashlight;
+     }
 diff --git a/src/asr/decoders/decoder.h b/src/asr/decoders/decoder.h
-index f48a239..038c279 100644
+index f48a239..b6b1375 100644
 --- a/src/asr/decoders/decoder.h
 +++ b/src/asr/decoders/decoder.h
 @@ -17,6 +17,8 @@
@@ -24,13 +40,14 @@ index f48a239..038c279 100644
  struct DecoderConfig {
      enum class Kind { Greedy, Flashlight };
      Kind kind = Kind::Greedy;
-@@ -29,6 +31,10 @@ struct DecoderConfig {
+@@ -29,6 +31,11 @@ struct DecoderConfig {
      double beam_threshold = 20.0;
      double lm_weight = 0.8;
      double word_insertion_score = 1.0;
-+    // RNNT has no beam: lm_path is a token-level ARPA for shallow fusion in the
-+    // greedy decoder, weighted by lm_weight. The recognizer loads it here once
-+    // and all its streams share it.
++    // RNNT: a token-level ARPA for shallow fusion in the greedy decoder. The
++    // recognizer loads it into rnnt_lm once and all its streams share it.
++    std::string rnnt_lm_path;
++    double rnnt_lm_weight = 0.0;
 +    std::shared_ptr<const NgramFusionLm> rnnt_lm;
      // Upper bound on the magnitude of a per-word speech-context boost. The boost
      // is added to a word's LM score on every emission, so an unbounded value
@@ -260,7 +277,7 @@ index 0000000..11500f5
 +
 +}  // namespace nemo_speech::asr
 diff --git a/src/asr/decoders/rnnt_greedy_decoder.cpp b/src/asr/decoders/rnnt_greedy_decoder.cpp
-index ccfad16..007fde4 100644
+index ccfad16..a10bf2a 100644
 --- a/src/asr/decoders/rnnt_greedy_decoder.cpp
 +++ b/src/asr/decoders/rnnt_greedy_decoder.cpp
 @@ -50,7 +50,8 @@ is_class_hint(const std::string& s) {
@@ -269,7 +286,7 @@ index ccfad16..007fde4 100644
        bias_depth_scaling_(static_cast<float>(cfg.boosting_depth_scaling)),
 -      bias_max_boost_(cfg.boosting_max_boost) {
 +      bias_max_boost_(cfg.boosting_max_boost), lm_(cfg.rnnt_lm),
-+      lm_alpha_(static_cast<float>(cfg.lm_weight)) {
++      lm_alpha_(static_cast<float>(cfg.rnnt_lm_weight)) {
      reset();
  }
  
@@ -345,16 +362,16 @@ index 7dfedc9..7ae1d99 100644
      // returns sum(p * log p) per frame; a token's confidence is 1 + that / log(V).
      std::vector<float> frame_neg_entropy_;
 diff --git a/src/asr/recognizer.cpp b/src/asr/recognizer.cpp
-index ce9bdb2..51ee648 100644
+index ce9bdb2..0480cab 100644
 --- a/src/asr/recognizer.cpp
 +++ b/src/asr/recognizer.cpp
 @@ -114,6 +114,11 @@ Recognizer::Recognizer(RecognizerConfig cfg)
          vad_model_ = std::make_shared<SileroVadModel>(*bm_, cfg_.vad.model_path, cfg_.batching);
          GGMLF_LOG_INFO("[recognizer] VAD weights/session loaded once and shared across streams\n");
      }
-+    if (model_->head_kind() == HeadKind::Rnnt && !cfg_.decoder.lm_path.empty()) {
++    if (model_->head_kind() == HeadKind::Rnnt && !cfg_.decoder.rnnt_lm_path.empty()) {
 +        cfg_.decoder.rnnt_lm = std::make_shared<const NgramFusionLm>(
-+            cfg_.decoder.lm_path, static_cast<int>(model_->vocab().size()));
++            cfg_.decoder.rnnt_lm_path, static_cast<int>(model_->vocab().size()));
 +        GGMLF_LOG_INFO("[recognizer] RNNT fusion LM loaded once and shared across streams\n");
 +    }
  #ifdef NEMO_SPEECH_WITH_FLASHLIGHT

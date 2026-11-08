@@ -24,7 +24,7 @@ class _StreamingConfig(Structure):
 
 
 class _DecoderConfig(Structure):
-    # The C struct goes on with word_insertion_score and max_boost: `size` tells the C API to keep their defaults
+    # The Flashlight fields are for CTC models and stay zero here
     _fields_ = [
         ('size', c_size_t),
         ('kind', c_int32),
@@ -35,6 +35,10 @@ class _DecoderConfig(Structure):
         ('beam_size_token', c_int32),
         ('beam_threshold', c_double),
         ('lm_weight', c_double),
+        ('word_insertion_score', c_double),
+        ('max_boost', c_double),
+        ('rnnt_lm', c_char_p),
+        ('rnnt_lm_weight', c_double),
     ]
 
 
@@ -156,7 +160,7 @@ def _read_result(result) -> dict:
     ]
     return dict(
         text=lib.nemo_speech_asr_result_transcript(result, 0).decode(),
-        # The mean entropy-based confidence of the tokens, see patches/rnnt_confidence.patch; 0 for interim results
+        # The mean entropy-based confidence of the tokens, see patches/01-rnnt_confidence.patch; 0 for interim results
         confidence=lib.nemo_speech_asr_result_confidence(result, 0),
         is_final=bool(lib.nemo_speech_asr_result_is_final(result)),
         language=languages[0] if languages else None,
@@ -222,9 +226,9 @@ class NemoRecognizer:
         config.model = ctypes.pointer(model)
         config.streaming = ctypes.pointer(streaming)
         if lm_path is not None:
-            # For an RNNT model this is shallow fusion, see patches/rnnt_lm_fusion.patch
+            # Shallow fusion in the RNNT decoder, see patches/02-rnnt_lm_fusion.patch
             config.decoder = ctypes.pointer(_DecoderConfig(
-                ctypes.sizeof(_DecoderConfig), flashlight_lm=lm_path.encode(), lm_weight=lm_weight))
+                ctypes.sizeof(_DecoderConfig), rnnt_lm=lm_path.encode(), rnnt_lm_weight=lm_weight))
         self._handle = c_void_p()
         _check(lib.nemo_speech_asr_create(byref(config), byref(self._handle)))
 
