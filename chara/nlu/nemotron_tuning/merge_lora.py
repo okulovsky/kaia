@@ -18,8 +18,7 @@ def merge(adapter: Path, strength: float, out: Path):
     model = PeftModel.from_pretrained(Nemotron3_5AsrForRNNT.from_pretrained(MODEL, revision=REVISION, dtype=torch.float32), adapter)
     for module in model.modules():
         if isinstance(module, LoraLayer):
-            for name in module.scaling:
-                module.scaling[name] *= strength
+            module.scale_layer(strength)
     model.merge_and_unload().save_pretrained(out)
     AutoProcessor.from_pretrained(MODEL, revision=REVISION).save_pretrained(out)
 

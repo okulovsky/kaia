@@ -100,7 +100,8 @@ What follows from it:
 
 ## Environments
 
-1. **Kaia** (the repository environment, with Docker): `build_dataset.py`, `compare.py`.
+1. **Kaia** (the repository environment, with Docker): `build_dataset.py`, `compare.py`, `install_gguf.py`. They use the research
+   BrainBox, as the scripts of the NLU do: start it with `python brainbox/run_default.py`.
 2. **Training** (a GPU machine; Python 3.12): `train_lora.py`, `merge_lora.py`, `evaluate.py`, `export_gguf.py`.
 
        python3.12 -m venv .venv-tuning
@@ -154,9 +155,10 @@ the audio path relative to the manifest, the text written as Nemotron writes it 
 
 ## Steps
 
-1. Baseline, in the environment of Kaia, through BrainBox as Kaia runs the systems. The report is in `<baseline>/report.txt`:
+1. Baseline, in the environment of Kaia, through BrainBox as Kaia runs the systems. The report is in `<baseline>/report.txt`.
+   `whisper-kenlm` takes the KenLM that `deploy_ultimate_nlu` deployed, so deploy the NLU of the dataset first:
 
-       python chara/nlu/nemotron_tuning/compare.py --manifest <test>/words-test.jsonl --dataset <folder>/dataset.json --out <baseline>
+       python chara/nlu/nemotron_tuning/compare.py --manifest <test>/words-test.jsonl --out <baseline>
 
    The general speech and the real voices, in the training environment:
 
@@ -198,15 +200,9 @@ the audio path relative to the manifest, the text written as Nemotron writes it 
        python chara/nlu/nemotron_tuning/export_gguf.py --merged <run>/merged-0.4 --out <run>/nemotron-tuned.q8_0.gguf \
            --nemo-speech NeMo-Speech.cpp --converter-python NeMo-Speech.cpp/.venv/bin/python
 
-6. In Kaia: put the GGUF into `<brainbox resources>/Nemotron/models/` and add it to `installation.yaml` there,
-   next to `multilingual` (sha256 and size of the file, `url` may stay empty):
+6. In Kaia: install the GGUF as a model of the decider. The decider checks the file and adds it to its `installation.yaml`:
 
-       multilingual-tuned:
-         filename: nemotron-tuned.q8_0.gguf
-         rnnt_right_context: 1
-         sha256: ...
-         size: ...
-         url: ''
+       python chara/nlu/nemotron_tuning/install_gguf.py --gguf <run>/nemotron-tuned.q8_0.gguf --name multilingual-tuned
 
    Then `StreamingSTTService(..., nemotron_model='multilingual-tuned')` uses it. `evaluate.py` decodes offline, while Kaia streams,
    so the last word is `compare.py --systems nemotron-languages --nemotron-model multilingual-tuned`.

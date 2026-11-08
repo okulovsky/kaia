@@ -1,5 +1,6 @@
 """
-Builds the speech datasets for the fine-tuning of Nemotron, in the environment of Kaia (it needs BrainBox and Docker).
+Builds the speech datasets for the fine-tuning of Nemotron, in the environment of Kaia, with the research BrainBox running
+(`python brainbox/run_default.py`).
 
     # The texts of the NLU dataset voiced by many Piper speakers: <out>/train.jsonl, <out>/dev.jsonl and <out>/wavs
     python chara/nlu/nemotron_tuning/build_dataset.py tts --dataset <folder>/dataset.json --out <out>
@@ -18,15 +19,12 @@ import argparse
 import json
 import random
 import shutil
-from contextlib import contextmanager
 from pathlib import Path
 import requests
-from foundation_kaia.fork import Fork
-from foundation_kaia.misc import Loc
 from brainbox.deciders import Piper
 from brainbox.deciders.voice_generation.piper.app.model import PiperModelSpec
 from brainbox.framework import BrainBoxSetup
-from kaia.app import KaiaAppSettings
+from chara.common import Chara
 import manifest
 import words as made_up
 
@@ -45,22 +43,7 @@ TEST_VOICES = {
     'de': ['de_DE-thorsten-high', 'de_DE-thorsten-medium', 'de_DE-karlsson-low', 'de_DE-eva_k-x_low'],
     'ru': ['ru_RU-irina-medium', 'ru_RU-ruslan-medium'],
 }
-WORKING_FOLDER = Loc.data_folder/'nemotron-tuning'
 BATCH = 32
-
-
-@contextmanager
-def kaia_brainbox():
-    """The BrainBox of Kaia without the rest of Kaia, also for compare.py"""
-    settings = KaiaAppSettings()
-    settings.kaia = None
-    settings.avatar_server = None
-    settings.avatar_processor = None
-    settings.brainbox.deciders_files_in_kaia_working_folder = False
-    app = settings.create_app(WORKING_FOLDER)
-    with Fork(app.brainbox_server):
-        app.brainbox_api.wait_for_connection(30)
-        yield app.brainbox_api
 
 
 def piper_catalog() -> dict:
@@ -116,25 +99,25 @@ def speaker_name(voice: str, speaker: int | None) -> str:
 def voice_over(jobs: list[dict], catalog: dict, out: Path, part_names: dict[str, str]):
     """Voices the jobs and writes a manifest per part that has any; the fields of a job besides the voice go to its record"""
     (out/'wavs').mkdir(parents=True, exist_ok=True)
-    with kaia_brainbox() as api:
-        BrainBoxSetup().up(Piper).execute(api)
-        for voice in sorted({j['voice'] for j in jobs}):
-            print('Installing the voice', voice)
-            api.execute(Piper.new_task().download_model(voice, spec(catalog, voice)))
-        records = {part: [] for part in part_names}
-        for start in range(0, len(jobs), BATCH):
-            batch = jobs[start:start + BATCH]
-            results = api.execute([Piper.new_task().voiceover(j['text'], model=j['voice'], speaker=j['speaker']) for j in batch])
-            for index, (job, result) in enumerate(zip(batch, results)):
-                name = f'{job["part"]}-{start + index:06d}.wav'
-                (out/'wavs'/name).write_bytes(api.cache.read_file(result).content)
-                extra = {k: v for k, v in job.items() if k not in ('part', 'text', 'language', 'voice', 'speaker')}
-                records[job['part']].append(dict(
-                    audio=f'wavs/{name}', text=job['text'], language=manifest.LOCALES[job['language']],
-                    voice=speaker_name(job['voice'], job['speaker']),
-                    **extra,
-                ))
-            print(f'{min(start + BATCH, len(jobs))}/{len(jobs)}', flush=True)
+    api = Chara.Apis.brainbox_api
+    BrainBoxSetup().up(Piper).execute(api)
+    for voice in sorted({j['voice'] for j in jobs}):
+        print('Installing the voice', voice)
+        api.execute(Piper.new_task().download_model(voice, spec(catalog, voice)))
+    records = {part: [] for part in part_names}
+    for start in range(0, len(jobs), BATCH):
+        batch = jobs[start:start + BATCH]
+        results = api.execute([Piper.new_task().voiceover(j['text'], model=j['voice'], speaker=j['speaker']) for j in batch])
+        for index, (job, result) in enumerate(zip(batch, results)):
+            name = f'{job["part"]}-{start + index:06d}.wav'
+            (out/'wavs'/name).write_bytes(api.cache.read_file(result).content)
+            extra = {k: v for k, v in job.items() if k not in ('part', 'text', 'language', 'voice', 'speaker')}
+            records[job['part']].append(dict(
+                audio=f'wavs/{name}', text=job['text'], language=manifest.LOCALES[job['language']],
+                voice=speaker_name(job['voice'], job['speaker']),
+                **extra,
+            ))
+        print(f'{min(start + BATCH, len(jobs))}/{len(jobs)}', flush=True)
     for part, file_name in part_names.items():
         if records[part]:
             manifest.write(out/file_name, records[part])
