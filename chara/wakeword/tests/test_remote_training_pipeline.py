@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from brainbox.deciders.voice_analysis.wakeword_training.runtime.settings import (
     TrainingSettings,
 )
-from chara.wakeword.training_pipeline import TrainingPipeline
+from chara.wakeword.training.client import TrainingPipeline
 
 
 class RemotePipelineTests(unittest.TestCase):

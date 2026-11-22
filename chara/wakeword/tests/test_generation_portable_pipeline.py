@@ -10,7 +10,7 @@ from unittest.mock import patch
 import test_pipeline as generation_fixture
 
 from brainbox.deciders.voice_analysis.wakeword_training.runtime.manifests import FILES
-from chara.wakeword.generation_pipeline import generate_dataset
+from chara.wakeword.generation.legacy import generate_dataset
 
 
 class GenerationPortableTests(unittest.TestCase):

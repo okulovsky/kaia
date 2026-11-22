@@ -1,8 +1,7 @@
-"""Explicit installation of immutable shared training background."""
+"""Install and verify all shared generation and training resources in /resources."""
 
 import json
 import shutil
-import urllib.request
 from pathlib import Path
 
 from foundation_kaia.brainbox_utils import Installer
@@ -19,7 +18,7 @@ class WakewordTrainingInstaller(Installer):
             from brainbox.deciders.voice_analysis.wakeword_training.runtime import io
         return io
 
-    def readiness(self):
+    def _background_readiness(self):
         io = self._core()
         manifest = self.resources_folder / "background/manifest.json"
         try:
@@ -48,6 +47,25 @@ class WakewordTrainingInstaller(Installer):
         except (OSError, ValueError, KeyError, TypeError) as error:
             return {"protocol_version": 1, "ready": False, "reason": str(error)}
 
+    def _generation_resources(self):
+        try:
+            from wakeword_core.generation.resources import ResourceInstaller, default_specs
+        except ImportError:
+            from brainbox.deciders.voice_analysis.wakeword_training.runtime.generation.resources import ResourceInstaller, default_specs
+        return ResourceInstaller(self.resources_folder / "generation"), default_specs()
+
+    def readiness(self):
+        background = self._background_readiness()
+        if not background["ready"]:
+            return background
+        try:
+            installer, specs = self._generation_resources()
+            # Install verifies full hashes; normal readiness checks paths, sizes and versions.
+            installer.load(specs, verify=False)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            return {**background, "ready": False, "generation_ready": False, "reason": "generation resources: " + str(error)}
+        return {**background, "generation_ready": True}
+
     def install_service(self):
         # Repair is explicit. The generic marker alone cannot prove resources are intact.
         try:
@@ -56,26 +74,30 @@ class WakewordTrainingInstaller(Installer):
             from brainbox.deciders.voice_analysis.wakeword_training.runtime.locking import (
                 run_lock,
             )
-        with run_lock(self.resources_folder / "background"):
+        with run_lock(self.resources_folder):
+            self.installation_file.unlink(missing_ok=True)
             self._execute_installation()
             if not self.readiness()["ready"]:
-                raise RuntimeError("background installation did not pass verification")
+                raise RuntimeError("resource installation did not pass verification")
             self.installation_file.touch()
 
     def _execute_installation(self):
-        if self.readiness()["ready"]:
-            return
-        spec = json.loads(
-            (Path(__file__).parent / "resource-profile.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        base = self.resources_folder / "background"
-        base.mkdir(parents=True, exist_ok=True)
-        source = self._download_source(base, spec)
-        artifacts = self._prepare_splits(base, source)
-        self._publish_manifest(base, spec, artifacts)
-        source.unlink()
+        if not self._background_readiness()["ready"]:
+            print("Preparing ACAV training resources in /resources/background...", flush=True)
+            spec = self._read_spec()
+            base = self.resources_folder / "background"
+            base.mkdir(parents=True, exist_ok=True)
+            source = self._download_source(base, spec)
+            artifacts = self._prepare_splits(base, source)
+            self._publish_manifest(base, spec, artifacts)
+            source.unlink()
+        print("Verifying generation resources in /resources/generation...", flush=True)
+        installer, specs = self._generation_resources()
+        try:
+            installer.load(specs)
+        except (OSError, ValueError, KeyError, TypeError):
+            installer.prepare(specs)
+            installer.load(specs)
 
     def _read_spec(self):
         path = Path(__file__).parent / "resource-profile.json"
@@ -84,16 +106,19 @@ class WakewordTrainingInstaller(Installer):
         return json.loads(path.read_text(encoding="utf-8"))
 
     def _download_source(self, base, spec):
-        if shutil.disk_usage(base).free < 21 * 1024**3:
-            raise RuntimeError(
-                "At least 21 GiB free space required for ACAV installation"
-            )
+        try:
+            from wakeword_core.downloads import download_http
+        except ImportError:
+            from brainbox.deciders.voice_analysis.wakeword_training.runtime.downloads import download_http
+
         source = base / "source.npy.partial"
-        with (
-            urllib.request.urlopen(spec["source"], timeout=120) as incoming,
-            source.open("wb") as output,
-        ):
-            shutil.copyfileobj(incoming, output, 1024 * 1024)
+        saved = source.stat().st_size if source.exists() else 0
+        required = max(0, 21 * 1024**3 - saved)
+        if shutil.disk_usage(base).free < required:
+            raise RuntimeError(
+                f"At least {required / 1024**3:.1f} GiB free space required to finish ACAV installation"
+            )
+        download_http(spec["source"], source, "ACAV")
         if self._core().sha256(source) != spec["sha256"]:
             raise ValueError("ACAV source checksum mismatch")
         return source

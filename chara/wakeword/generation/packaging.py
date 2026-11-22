@@ -20,6 +20,16 @@ from brainbox.deciders.voice_analysis.wakeword_training.runtime.manifests import
 )
 
 
+def resolve_dataset(source):
+    """Accept a portable directory at any path, a generation directory, or legacy output."""
+    source = Path(source).resolve()
+    if (source / "portable-dataset/manifest.json").is_file():
+        return source / "portable-dataset"
+    if (source / "manifest.json").is_file() and "parts" in read_json(source / "manifest.json"):
+        return source
+    return Path(package_dataset(source)["dataset_folder"])
+
+
 def package_dataset(source):
     source = Path(source).resolve()
     data = source if source.name == "dataset" else source / "dataset"
@@ -86,7 +96,7 @@ def _build_manifest(data, original):
             "shape": [16, 96],
             "dtype": "float32",
             "models": models,
-            "recipe": "host-v2",
+            "recipe": "host-v2",  # Feature recipe identity; moving execution to a container preserves it.
         },
         "lineage": original["lineage"],
         "parts": {},

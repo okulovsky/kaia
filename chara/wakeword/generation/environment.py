@@ -79,6 +79,19 @@ def check(api, settings):
                     else "model specification differs; resolve manually",
                 )
             )
+    if settings.processing_backend == "brainbox-v1":
+        worker = statuses.get("WakewordTraining")
+        rows.append(Check(
+            "WakewordTraining/image",
+            "ready" if worker is not None and worker.installed else ("missing" if worker else "blocked"),
+            "Docker image with generation and training dependencies",
+        ))
+        prepared = api.resources("WakewordTraining").is_file("generation/manifest.json") if worker else False
+        rows.append(Check("WakewordTraining/generation", "ready" if prepared else "missing", "server generation resources"))
+        background = api.resources("WakewordTraining").is_file("background/manifest.json") if worker else False
+        rows.append(Check("WakewordTraining/background", "ready" if background else "missing", "server training resources"))
+        return rows
+
     from .dependencies import issues
 
     problems = issues()
@@ -97,7 +110,7 @@ def check(api, settings):
             Check(
                 "host/resources",
                 "missing",
-                "run python -m chara.wakeword.scripts.prepare --scope generation to prepare local resources",
+                "generation resources must be prepared on the BrainBox server",
             )
         )
     else:
@@ -148,7 +161,7 @@ def setup(api, settings):
             "Resolve BLOCKED checks before setup; existing data will not be overwritten"
         )
     print(
-        "Setup downloads missing images/models and full corpora (well over 25 GB on first use).",
+        "Setup prepares missing images, models and corpora on the BrainBox server.",
         flush=True,
     )
     if any(r.component == "host/dependencies" and r.state != "ready" for r in rows):
@@ -182,10 +195,19 @@ def setup(api, settings):
                 api.execute(entry.new_task().download_model(model, spec))
             elif manifest[model] != expected:
                 raise RuntimeError("Model specification differs: " + name + "/" + model)
-    print("Preparing and validating local resources...", flush=True)
-    from .local.resources import ResourceInstaller
+    if settings.processing_backend == "brainbox-v1":
+        from ..scripts.prepare import prepare_worker
 
-    ResourceInstaller(settings.resource_folder).prepare(settings.resource_specs)
+        status = prepare_worker(api)
+        if not status["ready"]:
+            raise RuntimeError("WakewordTraining installation did not prepare all resources: " + str(status))
+        print("Checking installed generation resources inside WakewordTraining...", flush=True)
+        from .remote import resources
+        resources(settings)
+    else:
+        print("Preparing and validating local resources...", flush=True)
+        from .local.resources import ResourceInstaller
+        ResourceInstaller(settings.resource_folder).prepare(settings.resource_specs)
     final = check(api, settings)
     show(final)
     if not ready(final):

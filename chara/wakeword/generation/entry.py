@@ -5,6 +5,6 @@ import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from chara.wakeword.generation_pipeline import *
+    from chara.wakeword.generation.pipeline import *
 
-sys.modules[__name__] = importlib.import_module("chara.wakeword.generation_pipeline")
+sys.modules[__name__] = importlib.import_module("chara.wakeword.generation.pipeline")

@@ -4,18 +4,18 @@ from pathlib import Path
 
 from chara import Chara, logger
 
-from .generation.dto import RunResult
-from .generation.io import read_json, write_json
-from .generation.local.execution import call_local
-from .generation.negatives.pipeline import NegativeCollection
-from .generation.positives.pipeline import PositiveCollection
-from .generation.progress import IncompleteGeneration
-from .generation.reporting import write_report
-from .generation.resources import prepare_resources, read_voice_models
-from .generation.review import save_review
-from .generation.run_state import check_settings, run_lock
-from .generation.settings import GROUPS
-from .generation.validation import FEATURES, check_completed, publish_manifest
+from .dto import RunResult
+from .io import read_json, write_json
+from .local.execution import call_local
+from .negatives.pipeline import NegativeCollection
+from .positives.pipeline import PositiveCollection
+from .progress import IncompleteGeneration
+from .reporting import write_report
+from .resources import prepare_resources, read_voice_models
+from .review import save_review
+from .run_state import check_settings, run_lock
+from .settings import GROUPS
+from .validation import FEATURES, check_completed, publish_manifest
 
 
 class WakewordPipeline:
@@ -24,7 +24,10 @@ class WakewordPipeline:
         self.resources = resources
 
     def _normalize(self, cases):
-        from .generation.local.normalization import normalize
+        if self.settings.processing_backend == "brainbox-v1":
+            from .legacy_remote import normalize
+            return normalize(cases, Chara.current.folder)
+        from .local.normalization import normalize
 
         destination = Chara.current.folder / "normalized"
         destination.mkdir(exist_ok=True)
@@ -40,8 +43,12 @@ class WakewordPipeline:
         return cases
 
     def _features(self, cases, resources):
-        from .generation.local.features import compute
-        from .generation.local.resources import ResourceInstaller
+        if self.settings.processing_backend == "brainbox-v1":
+            from .legacy_remote import features
+
+            return features(cases, self.settings, resources, Chara.current.folder)
+        from .local.features import compute
+        from .local.resources import ResourceInstaller
 
         folder = Chara.current.folder
         samples = [
@@ -60,6 +67,9 @@ class WakewordPipeline:
         return folder
 
     def __call__(self):
+        if self.settings.processing_backend == "brainbox-v1":
+            from .remote import run_session
+            return run_session(self.settings)
         settings = self.settings.validate()
         root = Chara.current.folder
         self._run_root = root
@@ -163,11 +173,12 @@ def _validate_cached_inputs(settings, output, cached):
         raise ValueError("cached run has no completed dataset manifest")
     elif (output / "resources.json").exists():
         previous = read_json(output / "resources.json")
-        from .generation.local.resources import ResourceInstaller
-
-        current = ResourceInstaller(settings.resource_folder).load(
-            settings.resource_specs
-        )
+        if settings.processing_backend == "brainbox-v1":
+            from .remote import resources as remote_resources
+            current = remote_resources(settings)
+        else:
+            from .local.resources import ResourceInstaller
+            current = ResourceInstaller(settings.resource_folder).load(settings.resource_specs)
         current["voice_models"] = read_voice_models(settings)
         if previous != current:
             raise ValueError(
@@ -176,6 +187,9 @@ def _validate_cached_inputs(settings, output, cached):
 
 
 def run(settings, output, pipeline_type=None):
+    if settings.processing_backend == "brainbox-v1":
+        from .remote import generate_dataset as generate_remote
+        return generate_remote(settings, output)
     output = Path(output).resolve()
     settings.validate()
     with run_lock(output):
@@ -206,11 +220,11 @@ def run(settings, output, pipeline_type=None):
             raise
 
 
-class GenerationPipeline(WakewordPipeline):
+class LegacyGenerationPipeline(WakewordPipeline):
     def __call__(self):
         from chara import Chara
 
-        from .generation.packaging import package_dataset
+        from .packaging import package_dataset
 
         root = Chara.current.folder
         result = super().__call__()
@@ -218,10 +232,24 @@ class GenerationPipeline(WakewordPipeline):
         return result
 
 
-def generate_dataset(settings, output):
-    from .generation.packaging import package_dataset
+class GenerationPipeline:
+    """Client facade for the workflow whose generation state lives in BrainBox."""
 
-    result = run(settings, output, pipeline_type=GenerationPipeline)
+    def __init__(self, settings):
+        self.settings = settings
+
+    def __call__(self):
+        from .remote import run_session
+        return run_session(self.settings)
+
+
+def generate_dataset(settings, output):
+    if settings.processing_backend == "brainbox-v1":
+        from .remote import generate_dataset as generate_remote
+        return generate_remote(settings, output)
+    from .packaging import package_dataset
+
+    result = run(settings, output, pipeline_type=LegacyGenerationPipeline)
     if result.status != "complete":
         raise RuntimeError("generation did not complete")
     return package_dataset(output)

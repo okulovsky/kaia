@@ -1,6 +1,6 @@
 """Deprecated entry point; training now runs in BrainBox."""
 
-from chara.wakeword.training_pipeline import train_dataset
+from chara.wakeword.training.client import train_dataset
 
 
 def run_training(dataset, settings, output, background_manifest=None):

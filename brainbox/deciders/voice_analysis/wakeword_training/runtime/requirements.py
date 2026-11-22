@@ -4,13 +4,15 @@ from .io import read_json
 from .manifests import normalized
 
 
-def requirements_from_config(path):
+def requirements_from_config(path, *, target_variants=None):
     config = read_json(path)
     generation = config.get("generation", {})
     training = config.get("training", config)
-    variants = training.get(
-        "expected_target_variants", generation.get("target_variants")
-    )
+    variants = target_variants
+    if variants is None:
+        variants = training.get(
+            "expected_target_variants", generation.get("target_variants")
+        )
     normalized(variants)
     minimum = training.get("minimum_positive_counts")
     if minimum is None:

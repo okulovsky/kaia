@@ -23,7 +23,7 @@ class FullTests(unittest.TestCase):
                     return_value=SimpleNamespace(status="complete", error=None),
                 ),
                 patch(
-                    "chara.wakeword.generation_pipeline.run",
+                    "chara.wakeword.generation.legacy.run",
                     side_effect=AssertionError("no generation"),
                 ),
             ):
@@ -32,17 +32,10 @@ class FullTests(unittest.TestCase):
                 self.assertTrue((root / "full/full-run.json").exists())
                 self.assertFalse((root / "full/generation").exists())
 
-    def test_make_arguments_and_invalid_cli(self):
-        from chara.wakeword.scripts.manage import main
+    def test_public_settings_are_the_two_commented_dataclasses(self):
+        from dataclasses import is_dataclass
+        from chara.wakeword import GenerationSettings, TrainingSettings
 
-        with self.assertRaises(SystemExit) as error:
-            main(["train", "--output", "out"])
-        self.assertEqual(error.exception.code, 2)
-        with patch("chara.wakeword.scripts.common.main", return_value=0) as canonical:
-            self.assertEqual(
-                main(["check", "--scope", "full", "--dataset", "folder with spaces"]), 0
-            )
-            canonical.assert_called_once_with(
-                "prepare",
-                ["--scope", "all", "--dataset", "folder with spaces", "--check-only"],
-            )
+        for settings_type in (GenerationSettings, TrainingSettings):
+            self.assertTrue(is_dataclass(settings_type))
+            self.assertEqual(settings_type.__module__, "chara.wakeword.settings")

@@ -24,6 +24,64 @@ class WakewordTrainingService(contract.IWakewordTraining):
             )
         self.runtime = ServerTraining(installer.resources_folder)
 
+    def _generation(self):
+        try:
+            from wakeword_core.generation.worker import GenerationWorker
+        except ImportError:
+            from brainbox.deciders.voice_analysis.wakeword_training.runtime.generation.worker import GenerationWorker
+        return GenerationWorker(self.installer.resources_folder)
+
+    def generation_resources(self, parameters, prepare=False):
+        return self._generation().resources(parameters, prepare)
+
+    def _generation_session(self):
+        try:
+            from wakeword_core.generation.session import GenerationSession
+        except ImportError:
+            from brainbox.deciders.voice_analysis.wakeword_training.runtime.generation.session import GenerationSession
+        return GenerationSession(self._generation())
+
+    def begin_generation(self, parameters, voice_models):
+        return self._generation_session().begin(parameters, voice_models)
+
+    def generation_step(self, model_name, generation_id, completed=None):
+        return self._generation_session().step(model_name, generation_id, completed)
+
+    def generation_sample(self, model_name, generation_id, sample, audio, recognition=None):
+        return self._generation_session().sample(model_name, generation_id, sample, audio, recognition)
+
+    def finish_generation(self, model_name, generation_id):
+        return self._generation_session().finish(model_name, generation_id)
+
+    def get_generation(self, model_name):
+        return self._generation_session().reference(model_name)
+
+    def export_generation(self, reference):
+        return self._generation_session().export(reference)
+
+    def export_dataset(self, reference):
+        return self._generation_session().export_dataset(reference)
+
+    def train_generated(self, training_id, parameters, expected_dataset, generation):
+        if not self.readiness()["ready"]:
+            raise RuntimeError("resource_not_ready: run prepare")
+        folder = self._generation_session().resolve(generation)
+        yield BrainboxReportItem(progress=0.0)
+        if __package__:
+            from .training_process import TrainingProcess
+        else:
+            from training_process import TrainingProcess
+        yield from TrainingProcess(self.runtime).run(training_id, parameters, expected_dataset, folder)
+
+    def negative_texts(self, parameters, resources, count):
+        return self._generation().negative_texts(parameters, resources, count)
+
+    def normalize(self, samples, audio):
+        return self._generation().normalize(samples, audio)
+
+    def features(self, parameters, resources, samples, audio):
+        return self._generation().features(parameters, resources, samples, audio)
+
     def readiness(self):
         return self.installer.readiness()
 

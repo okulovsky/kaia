@@ -1,10 +1,15 @@
-"""Compatibility alias for the canonical wakeword implementation."""
+"""Client facade; generation logic and intermediate data live in BrainBox."""
 
-import importlib
-import sys
-from typing import TYPE_CHECKING
+from .remote import generate_dataset, run_session
 
-if TYPE_CHECKING:
-    from chara.wakeword.generation_pipeline import *
 
-sys.modules[__name__] = importlib.import_module("chara.wakeword.generation_pipeline")
+class GenerationPipeline:
+    def __init__(self, settings):
+        self.settings = settings
+
+    def __call__(self):
+        return run_session(self.settings)
+
+
+WakewordPipeline = GenerationPipeline
+run = generate_dataset

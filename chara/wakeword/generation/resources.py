@@ -35,14 +35,18 @@ def read_voice_models(settings):
 
 def prepare_resources(settings):
     voice_models = read_voice_models(settings)
-    result = ResourceInstaller(settings.resource_folder).load(settings.resource_specs)
+    if settings.processing_backend == "brainbox-v1":
+        from .remote import resources as remote_resources
+        result = remote_resources(settings)
+    else:
+        result = ResourceInstaller(settings.resource_folder).load(settings.resource_specs)
     if (
         not isinstance(result, dict)
         or not result.get("resources")
         or not result.get("versions")
     ):
         raise ValueError(
-            "resources: incomplete local resource manifest; run python -m chara.wakeword.scripts.prepare --scope generation"
+            "resources: incomplete generation resource manifest; run run_generation.py"
         )
     result["voice_models"] = voice_models
     write_json(Chara.current.folder / "resources.json", result)

@@ -1,9 +1,10 @@
 """Bounded, allowlisted and deterministic ZIP transport."""
 
 import os
+import shutil
 import stat
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 BUDGET = 2 * 1024**3
@@ -90,4 +91,37 @@ def extract_archive(path, destination, allowed, budget=BUDGET):
                     if total > budget:
                         raise ValueError("expanded archive exceeds budget")
                     output.write(chunk)
+    return destination
+
+
+def extract_resource_archive(source, destination, max_bytes=100 * 1024**3):
+    """Extract a resource ZIP with directories, validating every path before writing."""
+    destination = Path(destination).resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(source) as archive:
+        members = archive.infolist()
+        if sum(item.file_size for item in members) > max_bytes:
+            raise ValueError("archive exceeds uncompressed size limit")
+        seen = set()
+        for item in members:
+            name = item.filename
+            relative = PurePosixPath(name)
+            if (
+                not name or relative.is_absolute() or ".." in relative.parts
+                or "\\" in name or ":" in name
+                or stat.S_ISLNK(item.external_attr >> 16)
+            ):
+                raise ValueError("unsafe archive member: " + name)
+            target = (destination / name).resolve()
+            if not target.is_relative_to(destination) or target in seen or target.exists():
+                raise ValueError("duplicate or existing archive member: " + name)
+            seen.add(target)
+        for item in members:
+            target = destination / item.filename
+            if item.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(item) as incoming, target.open("xb") as output:
+                    shutil.copyfileobj(incoming, output, length=1024 * 1024)
     return destination

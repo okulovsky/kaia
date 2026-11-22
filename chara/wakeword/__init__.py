@@ -3,24 +3,17 @@
 
 def __getattr__(name):
     if name in ("GenerationPipeline", "WakewordPipeline", "generate_dataset", "run"):
-        from . import generation_pipeline
+        from .generation import pipeline
 
-        return getattr(generation_pipeline, name)
+        return getattr(pipeline, name)
     if name in ("TrainingPipeline", "train_dataset"):
-        from . import training_pipeline
+        from .training import client
 
-        return getattr(training_pipeline, name)
-    if name == "GenerationSettings":
-        from .generation.settings import GenerationSettings
-
-        return GenerationSettings
-    if name in ("TrainingSettings", "render_training_report"):
-        if name == "TrainingSettings":
-            from brainbox.deciders.voice_analysis.wakeword_training.runtime.settings import (
-                TrainingSettings,
-            )
-
-            return TrainingSettings
+        return getattr(client, name)
+    if name in ("GenerationSettings", "TrainingSettings"):
+        from . import settings
+        return getattr(settings, name)
+    if name == "render_training_report":
         from brainbox.deciders.voice_analysis.wakeword_training.runtime.reporting import (
             render_training_report,
         )

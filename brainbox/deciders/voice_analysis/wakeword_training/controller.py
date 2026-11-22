@@ -45,6 +45,7 @@ class WakewordTrainingController(DockerMarshallingController[WakewordTrainingSet
         return BrainboxImageBuilder(
             root,
             "3.11.11",
+            ("ffmpeg", "git", "libsndfile1"),
             dependencies=(
                 BrainboxImageBuilder.RequirementsLockTxt(),
                 BrainboxImageBuilder.KaiaFoundationDependencies(),
@@ -54,8 +55,21 @@ class WakewordTrainingController(DockerMarshallingController[WakewordTrainingSet
     def get_installer(self) -> Installer:
         return WakewordTrainingInstaller(self.resource_folder())
 
+    def post_install(self):
+        # Every Install verifies all resources, including upgrades from the old background-only marker.
+        instance_id = self.run(None)
+        try:
+            self.find_api(instance_id).install()
+        finally:
+            self.stop(instance_id)
+
     def get_service_run_configuration(self, port, parameter):
-        return RunConfiguration(publish_ports={port: 8080})
+        return RunConfiguration(
+            publish_ports={port: 8080},
+            # Docker reads the server's token; its value is not included in logged commands.
+            custom_flags=("--env", "HF_TOKEN"),
+            set_env_variables={"HF_HOME": "/resources/huggingface"},
+        )
 
     def get_loading_time_in_seconds(self):
         return 60

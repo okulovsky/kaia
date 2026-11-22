@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from chara.wakeword.environment import prepare_training
+from chara.wakeword.scripts.prepare import prepare_training
 
 
 class EnvironmentTests(unittest.TestCase):

@@ -8,7 +8,7 @@ from .pipeline import run_training
 
 def run_full(generation_settings, training_settings, output, dataset=None):
     from brainbox.deciders.voice_analysis.wakeword_training.runtime.io import write_json
-    from chara.wakeword.generation_pipeline import generate_dataset
+    from chara.wakeword.generation.pipeline import generate_dataset
 
     root = Path(output).resolve()
     if dataset is None:

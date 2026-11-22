@@ -23,8 +23,9 @@ from brainbox.deciders.voice_analysis.wakeword_training.runtime.portable_results
 
 
 class TrainingPipeline:
-    def __init__(self, dataset, settings, requirements, output):
-        self.dataset = Path(dataset).resolve()
+    def __init__(self, dataset, settings, requirements, output, remote_dataset=None):
+        self.dataset = Path(dataset).resolve() if dataset is not None else None
+        self.remote_dataset = remote_dataset
         self.settings = settings
         self.requirements = requirements
         self.output = Path(output).resolve()
@@ -64,14 +65,19 @@ class TrainingPipeline:
         return self._result()
 
     def _validate_source(self):
-        from .generation.packaging import package_dataset
+        if self.remote_dataset is not None:
+            from brainbox.deciders.voice_analysis.wakeword_training.runtime.manifests import normalized
+            reference = self.remote_dataset
+            if reference["model_name"] != self.settings.model_name or normalized(reference["target_variants"]) != normalized(self.requirements["target_variants"]):
+                raise ValueError("server dataset belongs to a different model or wakeword")
+            for split, group in (("train", "positive_train"), ("validation", "positive_test")):
+                if reference["counts"][group] < self.requirements["minimum_positive_counts"][split]:
+                    raise ValueError("insufficient positive samples: " + split)
+            self.manifest = {"corpus_id": reference["corpus_id"]}
+            return
+        from ..generation.packaging import resolve_dataset
 
-        if (self.dataset / "portable-dataset/manifest.json").exists():
-            self.source = self.dataset / "portable-dataset"
-        elif self.dataset.name == "portable-dataset":
-            self.source = self.dataset
-        else:
-            self.source = Path(package_dataset(self.dataset)["dataset_folder"])
+        self.source = resolve_dataset(self.dataset)
         self.manifest = validate_dataset(self.source, self.requirements)
         from brainbox.deciders.voice_analysis.wakeword_training.runtime.archives import (
             write_archive,
@@ -133,7 +139,7 @@ class TrainingPipeline:
     def _train(self):
         from brainbox.deciders import WakewordTraining
 
-        from .training.submission import Submission
+        from .submission import Submission
 
         previous = self._existing_job(self.request["task_id"])
         if previous is not None and previous.finished and previous.error:
@@ -149,16 +155,19 @@ class TrainingPipeline:
                 )
             self.request["task_id"] = uuid4().hex
             write_json(self.output / "request.json", self.request)
-        dataset_name = "wakeword-dataset." + self.request["task_id"] + ".zip"
-        if previous is None or (previous.finished and previous.error):
-            self.api.cache.upload(dataset_name, self.archive)
         client = Submission(self.api, self.output)
-        task = WakewordTraining.new_task(id=self.request["task_id"]).train(
-            self.request["training_id"],
-            self.settings.canonical(),
-            {**self.requirements, "corpus_id": self.manifest["corpus_id"]},
-            dataset_name,
-        )
+        expected = {**self.requirements, "corpus_id": self.manifest["corpus_id"]}
+        if self.remote_dataset is not None:
+            task = WakewordTraining.new_task(id=self.request["task_id"]).train_generated(
+                self.request["training_id"], self.settings.canonical(), expected, self.remote_dataset,
+            )
+        else:
+            dataset_name = "wakeword-dataset." + self.request["task_id"] + ".zip"
+            if previous is None or (previous.finished and previous.error):
+                self.api.cache.upload(dataset_name, self.archive)
+            task = WakewordTraining.new_task(id=self.request["task_id"]).train(
+                self.request["training_id"], self.settings.canonical(), expected, dataset=dataset_name,
+            )
         identity = client.submit(task, self.request["task_id"])
         return client.follow(identity, streamed=True)
 
@@ -175,7 +184,7 @@ class TrainingPipeline:
     def _export(self, reference):
         from brainbox.deciders import WakewordTraining
 
-        from .training.submission import Submission
+        from .submission import Submission
 
         previous = self._existing_job(self.request["export_task_id"])
         if previous is not None and previous.finished and previous.error:
@@ -192,7 +201,7 @@ class TrainingPipeline:
         return cache_name
 
     def _download(self, cache_name, reference):
-        from .training.results import download
+        from .results import download
 
         if not self.api.cache.is_file(cache_name):
             # A cached Chara path may refer to an expired BrainBox cache entry.
@@ -220,13 +229,13 @@ class TrainingPipeline:
         )
 
 
-def train_dataset(dataset, settings, expected_dataset, output):
+def train_dataset(dataset, settings, expected_dataset, output, *, remote_dataset=None):
     from chara import Chara
 
     output = Path(output).resolve()
     with run_lock(output):
         # Use a nested Chara directory, so state/identity survive incomplete phase cleanup.
-        pipeline = TrainingPipeline(dataset, settings, expected_dataset, output)
+        pipeline = TrainingPipeline(dataset, settings, expected_dataset, output, remote_dataset=remote_dataset)
         pipeline._validate_source()
         cached = pipeline._prepare_request()
         if cached:

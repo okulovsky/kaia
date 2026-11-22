@@ -78,7 +78,7 @@ class ServerNativeTests(unittest.TestCase):
             self.assertTrue((output / "wakeword.onnx").exists())
             host = root / "host"
             host.mkdir()
-            from chara.wakeword.training_pipeline import (
+            from chara.wakeword.training.client import (
                 TrainingPipeline,
                 train_dataset,
             )
@@ -146,9 +146,17 @@ class TrainingTransportTests(unittest.TestCase):
             endpoint.signature.name: endpoint
             for endpoint in ServiceModel.parse(IWakewordTraining).endpoints
         }
-        self.assertEqual(set(endpoints), {"readiness", "describe", "train", "export"})
+        self.assertEqual(set(endpoints), {
+            "readiness", "describe", "train", "export",
+            "generation_resources", "negative_texts", "normalize", "features",
+            "begin_generation", "generation_step", "generation_sample", "finish_generation",
+            "get_generation", "export_generation", "export_dataset", "train_generated",
+        })
         self.assertEqual(endpoints["train"].protocol.type.name, "WebSockets")
         self.assertEqual(endpoints["export"].result.type.name, "BinaryFile")
+        self.assertEqual(endpoints["features"].result.type.name, "BinaryFile")
+        self.assertEqual(endpoints["export_dataset"].result.type.name, "BinaryFile")
+        self.assertEqual([p.name for p in endpoints["features"].params.file_params], ["audio"])
 
     def test_filelike_receiving_extracts_only_into_server_run(self):
         from types import SimpleNamespace

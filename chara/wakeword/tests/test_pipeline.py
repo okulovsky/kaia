@@ -23,7 +23,7 @@ try:
         FEATURES,
         check_completed,
     )
-    from chara.wakeword.generation_pipeline import run
+    from chara.wakeword.generation.legacy import run
 except ImportError:
     np = None
 
@@ -159,7 +159,7 @@ class FakeBrainBox:
 @unittest.skipIf(np is None, "requires the kaia environment")
 class PipelineTests(unittest.TestCase):
     def setUp(self):
-        from chara.wakeword.generation_pipeline import WakewordPipeline
+        from chara.wakeword.generation.legacy import WakewordPipeline
 
         original = WakewordPipeline._normalize
 
@@ -201,18 +201,18 @@ class PipelineTests(unittest.TestCase):
 
         for target, kwargs in [
             (
-                "chara.wakeword.generation_pipeline.prepare_resources",
+                "chara.wakeword.generation.legacy.prepare_resources",
                 {"side_effect": resources},
             ),
             (
-                "chara.wakeword.generation_pipeline.WakewordPipeline._normalize",
+                "chara.wakeword.generation.legacy.WakewordPipeline._normalize",
                 {"new": normalize},
             ),
             (
-                "chara.wakeword.generation_pipeline.WakewordPipeline._features",
+                "chara.wakeword.generation.legacy.WakewordPipeline._features",
                 {"new": features},
             ),
-            ("chara.wakeword.generation_pipeline.ResourceInstaller", None),
+            ("chara.wakeword.generation.legacy.ResourceInstaller", None),
             (
                 "chara.wakeword.generation.negatives.pipeline.generate_negative_texts",
                 {"return_value": ["commuter", "compost"]},
