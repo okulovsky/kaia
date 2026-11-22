@@ -1,5 +1,4 @@
 from brainbox.deciders import ParlerTts
-
 from chara import Chara
 
 from ..positives.case import create_case
@@ -8,6 +7,11 @@ from ..review import save_review
 
 
 def generate_negative_texts(settings, resources, count):
+    if settings.processing_backend == "brainbox-v1":
+        from brainbox.deciders import WakewordTraining
+        return Chara.Apis.brainbox_api.execute(WakewordTraining.new_task().negative_texts(
+            settings.canonical(), resources, count,
+        ))
     from ..local.texts import generate_negative_texts as generate
 
     return generate(settings, resources, count)
