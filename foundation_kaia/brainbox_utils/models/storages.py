@@ -22,10 +22,9 @@ class MultiModelStorage(IModelStorage[TModelSpec], Generic[TModelSpec]):
     def get_model_data(self, model: str|None):
         if model is None:
             model = self.default_model
-        if model in self.models:
-            return self.models[model]
-        else:
+        if model not in self.models:
             self.models[model] = self.installer.load_model(model)
+        return self.models[model]
 
 
 class SingleModelStorage(IModelStorage[TModelSpec], Generic[TModelSpec]):
@@ -55,7 +54,7 @@ class UniqueModelStorage(Generic[TModelSpec]):
         self.installer = installer
         self.model: LoadedModel[TModelSpec]|None = None
         if self.installer.is_installed():
-            self.current_model = self.installer.load_model(None)
+            self.model = self.installer.load_model(None)
 
     def get_model_data(self, model: str|None) -> LoadedModel[TModelSpec]:
         if model is not None:
