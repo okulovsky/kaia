@@ -1,6 +1,6 @@
 """
-Merges an adapter of train_lora.py into the weights, at a strength below 1 if needed. The harm to real speech grows faster
-than the gain, so a weaker adapter can keep most of the gain and none of the harm, see the README.
+Merges an adapter of train_lora.py into the weights. --strength scales the adapter before the merge, 1 is the adapter
+as trained: a lower strength is a way to keep the general WER within the limit without training again.
 
     python chara/nlu/nemotron_tuning/merge_lora.py --adapter <run>/adapter --strength 0.4 --out <run>/merged-0.4
 """

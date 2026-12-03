@@ -4,7 +4,7 @@ Made-up words and the phrases with them, to teach and to test Nemotron on words 
 A word follows the syllables of its language and is not in the given vocabulary. A phrase is a carrier of a skill
 with a slot, and the slot gets one of three groups of words:
     control: an ordinary word, the normal level of errors;
-    names:   the long names the testbed fails on;
+    names:   the long names of the testbed intents (chara/nlu/testbed/intents.py);
     new:     a made-up word, the test words are never in the training set.
 The difference between the groups shows what an unknown word does to itself and to the words around it.
 

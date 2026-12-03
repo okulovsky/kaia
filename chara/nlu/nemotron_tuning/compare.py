@@ -5,7 +5,8 @@ with --nemotron-model, and a stopped run continues. The report is in <out>/repor
 
     python chara/nlu/nemotron_tuning/compare.py --manifest <data>/words-test.jsonl --out <run>
 
-whisper-kenlm uses the KenLM that deploy_ultimate_nlu deployed, so deploy the NLU of the dataset first.
+whisper-kenlm uses the KenLM that deploy_ultimate_nlu deployed, so deploy the NLU of the dataset first;
+a running WhisperKenLM keeps its old LM until it is restarted.
 """
 import argparse
 import json

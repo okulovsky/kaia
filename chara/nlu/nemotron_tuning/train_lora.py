@@ -179,8 +179,8 @@ def main():
     processor = AutoProcessor.from_pretrained(MODEL, revision=REVISION)
     tokenizer = load_tokenizer()
     config = AutoConfig.from_pretrained(MODEL, revision=REVISION)
-    # 0.1 is the default of the config, the checkpoint was trained without it (stochastic_depth_drop_prob: 0).
-    # A layer is dropped for the whole batch, and every 6th batch got a loss of thousands
+    # 0.1 is the default of the config, the checkpoint was trained without layer drop (stochastic_depth_drop_prob: 0).
+    # A dropped layer is skipped for the whole batch
     config.encoder_config.layerdrop = 0
     base = Nemotron3_5AsrForRNNT.from_pretrained(MODEL, revision=REVISION, config=config, dtype=torch.float32).to(args.device)
     log = dict(args=vars(args), base_dev=word_error_rate(dev, transcribe(base, processor, dev, args.device)), steps=[])

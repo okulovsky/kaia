@@ -1,4 +1,4 @@
-# The environment of train_lora.py, evaluate.py and export_gguf.py (not of Kaia): python 3.12
+# The environment of train_lora.py, merge_lora.py, evaluate.py and export_gguf.py (not of Kaia): python 3.12
 torch==2.9.1
 torchaudio==2.9.1
 transformers==5.20.2
