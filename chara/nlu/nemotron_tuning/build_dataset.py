@@ -147,7 +147,7 @@ def words(args):
     known = {w for r in dataset for w in manifest.normalize(r['text']).split()}
     held_out = [r for path in args.hold_out for r in manifest.read(path)]
     known |= {w for r in held_out for w in manifest.normalize(r['text']).split()}
-    held_out_speakers = {r['voice'] for r in held_out}
+    held_out_speakers = {r['voice'] for r in held_out if 'voice' in r}
     catalog = piper_catalog()
     jobs = []
     for language in made_up.LANGUAGES:

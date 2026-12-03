@@ -7,8 +7,8 @@ Converts a model merged by train_lora.py or merge_lora.py into the GGUF of NeMo-
 convert_model.py of NeMo-Speech.cpp reads .nemo, and the names of the weights in Transformers and in NeMo differ.
 So the merged weights are put into a copy of the original .nemo by a mapping found on the original weights:
 each NeMo tensor is matched to the Transformers tensor with the same values.
-The checkout of NeMo-Speech.cpp must be at the commit of the decider (NEMO_SPEECH_COMMIT below): since 1a7e945 the converter
-keeps the pointwise convolutions of cache-aware RNNT models in F16, so the GGUF differs from the one published in September.
+The checkout of NeMo-Speech.cpp must be at NEMO_SPEECH_COMMIT, the commit the decider is built from, so that the GGUF
+matches the runtime: since 1a7e945 the converter keeps the pointwise convolutions of cache-aware RNNT models in F16.
 """
 import argparse
 import io
@@ -61,7 +61,7 @@ def variants(tensor: torch.Tensor):
 
 
 def find_mapping(nemo: dict, hf: LazyTensors) -> dict:
-    """NeMo name -> (Transformers name, how it is stored); fails if a Transformers tensor has no match"""
+    """A dict of NeMo name: (Transformers name, how it is stored); fails if a Transformers tensor has no match"""
     by_shape = {}
     for name in hf.keys():
         by_shape.setdefault(hf.shape(name), []).append(name)
@@ -136,7 +136,9 @@ def main():
         print(f'{len(mapping)} tensors are mapped')
         nemo = work/'merged.nemo'
         write_nemo(source, LazyTensors(Path(args.merged)/'model.safetensors'), mapping, nemo, work)
-        subprocess.run([args.converter_python, 'convert_model.py', str(nemo), '--outfile', str(out), '--outtype', args.outtype],
+        # absolute(), not resolve(): the python of a venv is a symlink, and resolving it would leave the venv
+        converter = str(Path(args.converter_python).absolute())
+        subprocess.run([converter, 'convert_model.py', str(nemo), '--outfile', str(out), '--outtype', args.outtype],
                        cwd=args.nemo_speech, check=True)
     print(f'{out} ({out.stat().st_size / 1e6:.1f} MB)')
 

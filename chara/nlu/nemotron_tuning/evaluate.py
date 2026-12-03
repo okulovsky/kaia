@@ -24,6 +24,8 @@ def main():
     parser.add_argument('--out', default=None)
     parser.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     args = parser.parse_args()
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
 
     source = dict(pretrained_model_name_or_path=args.model) if args.model else dict(pretrained_model_name_or_path=MODEL, revision=REVISION)
     processor = AutoProcessor.from_pretrained(**source)

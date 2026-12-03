@@ -1,6 +1,6 @@
 """
 Installs a GGUF of export_gguf.py as a model of the Nemotron decider, through the research BrainBox. The file goes to the
-models folder of the decider, which checks its size and sha256 and adds it to its installation.yaml.
+models folder of the decider as <name>.gguf, and the decider checks its size and sha256 and adds it to its installation.yaml.
 
     python chara/nlu/nemotron_tuning/install_gguf.py --gguf <run>/nemotron-tuned.q8_0.gguf --name multilingual-tuned
 """
@@ -18,8 +18,10 @@ def install_gguf(gguf: Path, name: str):
         while chunk := file.read(1 << 24):
             sha.update(chunk)
     api = Chara.Apis.brainbox_api
-    api.resources(Nemotron).upload(f'models/{gguf.name}', gguf)
-    spec = NemotronModelSpec(url='', filename=gguf.name, size=gguf.stat().st_size, sha256=sha.hexdigest())
+    # The file is named after the model: the GGUFs of export_gguf.py often share a file name
+    filename = f'{name}.gguf'
+    api.resources(Nemotron).upload(f'models/{filename}', gguf)
+    spec = NemotronModelSpec(url='', filename=filename, size=gguf.stat().st_size, sha256=sha.hexdigest())
     api.execute(Nemotron.new_task().download_model(name, spec))
 
 
