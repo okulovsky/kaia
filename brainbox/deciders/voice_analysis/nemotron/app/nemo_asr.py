@@ -1,7 +1,7 @@
 import ctypes
 import glob
 import os
-from ctypes import Structure, POINTER, byref, c_bool, c_char_p, c_float, c_int32, c_size_t, c_void_p
+from ctypes import Structure, POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_size_t, c_void_p
 import numpy as np
 
 
@@ -23,13 +23,32 @@ class _StreamingConfig(Structure):
     ]
 
 
+class _DecoderConfig(Structure):
+    # The Flashlight fields are for CTC models and stay zero here
+    _fields_ = [
+        ('size', c_size_t),
+        ('kind', c_int32),
+        ('flashlight_lm', c_char_p),
+        ('flashlight_lexicon', c_char_p),
+        ('flashlight_tokenizer', c_char_p),
+        ('beam_size', c_int32),
+        ('beam_size_token', c_int32),
+        ('beam_threshold', c_double),
+        ('lm_weight', c_double),
+        ('word_insertion_score', c_double),
+        ('max_boost', c_double),
+        ('rnnt_lm', c_char_p),
+        ('rnnt_lm_weight', c_double),
+    ]
+
+
 class _RecognizerConfig(Structure):
     _fields_ = [
         ('size', c_size_t),
         ('backend', POINTER(_BackendConfig)),
         ('model', POINTER(_ModelConfig)),
         ('streaming', POINTER(_StreamingConfig)),
-        ('decoder', c_void_p),
+        ('decoder', POINTER(_DecoderConfig)),
         ('vad', c_void_p),
         ('endpointing', c_void_p),
         ('postproc', c_void_p),
@@ -141,7 +160,7 @@ def _read_result(result) -> dict:
     ]
     return dict(
         text=lib.nemo_speech_asr_result_transcript(result, 0).decode(),
-        # The mean entropy-based confidence of the tokens, see patches/rnnt_confidence.patch; 0 for interim results
+        # The mean entropy-based confidence of the tokens, see patches/01-rnnt_confidence.patch; 0 for interim results
         confidence=lib.nemo_speech_asr_result_confidence(result, 0),
         is_final=bool(lib.nemo_speech_asr_result_is_final(result)),
         language=languages[0] if languages else None,
@@ -197,7 +216,7 @@ class NemoStream:
 
 
 class NemoRecognizer:
-    def __init__(self, model_path: str, rnnt_right_context: int = 1):
+    def __init__(self, model_path: str, rnnt_right_context: int = 1, lm_path: str | None = None, lm_weight: float = 0.2):
         lib = _get_lib()
         backend = _BackendConfig(ctypes.sizeof(_BackendConfig), -1)
         model = _ModelConfig(ctypes.sizeof(_ModelConfig), model_path.encode(), None)
@@ -206,6 +225,10 @@ class NemoRecognizer:
         config.backend = ctypes.pointer(backend)
         config.model = ctypes.pointer(model)
         config.streaming = ctypes.pointer(streaming)
+        if lm_path is not None:
+            # Shallow fusion in the RNNT decoder, see patches/02-rnnt_lm_fusion.patch
+            config.decoder = ctypes.pointer(_DecoderConfig(
+                ctypes.sizeof(_DecoderConfig), rnnt_lm=lm_path.encode(), rnnt_lm_weight=lm_weight))
         self._handle = c_void_p()
         _check(lib.nemo_speech_asr_create(byref(config), byref(self._handle)))
 

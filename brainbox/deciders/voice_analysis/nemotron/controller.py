@@ -1,27 +1,29 @@
 import difflib
 import json
 import re
+from dataclasses import replace
 from typing import Iterable
 from foundation_kaia.brainbox_utils import Installer
 from ....framework import (
     File, RunConfiguration, SelfTestCase, BrainboxImageBuilder, IImageBuilder, DockerMarshallingController,
 )
-from .settings import NemotronSettings
+from .settings import NemotronSettings, NemotronModels
 from pathlib import Path
 from .app.model import NemotronInstaller
 
-NEMO_SPEECH_COMMIT = '4c101bc7113f49101a3e11d2c994c519f41939f6'
+NEMO_SPEECH_COMMIT = '1a7e945f3e5553bc51995a1a7ec361ccee3c7280'
 INSTALL_PREFIX = '/opt/nemo-speech'
 
 BUILD_NEMO_SPEECH = (
     'USER root',
-    # patches/rnnt_confidence.patch: the RNNT decoder computes the entropy-based confidence
-    # of the tokens, words and utterances, which is otherwise always 1
+    # The patches are applied in the order of their numbers:
+    # 01: the RNNT decoder computes the entropy-based confidence of the tokens, words and utterances, otherwise always 1;
+    # 02: the RNNT decoder reranks the tokens with an optional token-level n-gram LM
     'COPY patches/ /tmp/nemo-patches/',
     f'RUN git clone https://github.com/NVIDIA/NeMo-Speech.cpp /tmp/nemo-src && '
     f'cd /tmp/nemo-src && git checkout {NEMO_SPEECH_COMMIT} && '
     f'git apply /tmp/nemo-patches/*.patch && '
-    f'git submodule update --init --depth 1 ggml llama.cpp && '
+    f'git submodule update --init --depth 1 llama.cpp third_party/kenlm && '
     # The native flags detected on arm64 lack fp16, which ggml needs: set the architecture explicitly
     f'ARM_FLAGS=$([ "$(uname -m)" = aarch64 ] && echo "-DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod" || true) && '
     f'scripts/configure.sh cpu-asr $ARM_FLAGS && '
@@ -29,7 +31,11 @@ BUILD_NEMO_SPEECH = (
     f'cmake --install build/cpu-asr --prefix {INSTALL_PREFIX} && '
     f'find {INSTALL_PREFIX} -name "*.so*" -exec dirname {{}} \\; | sort -u > /etc/ld.so.conf.d/nemo-speech.conf && '
     f'ldconfig && '
-    f'rm -rf /tmp/nemo-src /tmp/nemo-patches',
+    # lmplz of the KenLM that NeMo-Speech.cpp pins, for build_lm
+    f'cmake -S third_party/kenlm -B /tmp/kenlm-build -DCMAKE_BUILD_TYPE=Release && '
+    f'cmake --build /tmp/kenlm-build --target lmplz -j$(nproc) && '
+    f'cp /tmp/kenlm-build/bin/lmplz /usr/local/bin/ && '
+    f'rm -rf /tmp/nemo-src /tmp/nemo-patches /tmp/kenlm-build',
     'USER app',
 )
 
@@ -68,7 +74,8 @@ class NemotronController(DockerMarshallingController[NemotronSettings]):
         return BrainboxImageBuilder(
             Path(__file__).parent,
             '3.11.11',
-            ('git', 'build-essential', 'ninja-build', 'pkg-config', 'libsentencepiece-dev'),
+            ('git', 'build-essential', 'ninja-build', 'pkg-config', 'libsentencepiece-dev',
+             'libboost-program-options-dev', 'libboost-system-dev', 'libboost-thread-dev', 'libboost-test-dev'),
             allow_arm64=True,
             custom_apt_installation=('RUN pip install --no-cache-dir "cmake>=3.26"',),
             finishing_installation_steps=BUILD_NEMO_SPEECH,
@@ -109,7 +116,7 @@ class NemotronController(DockerMarshallingController[NemotronSettings]):
             def check_offline(result, api, tc, expected=expected):
                 _assert_text(tc, expected, result['text'])
                 tc.assertGreater(len(result['words']), 0)
-                # With patches/rnnt_confidence.patch the confidence is computed instead of being always 1
+                # With patches/01-rnnt_confidence.patch the confidence is computed instead of being always 1
                 tc.assertTrue(0 < result['confidence'] < 1, str(result['confidence']))
                 tc.assertTrue(any(w['confidence'] < 0.999 for w in result['words']), str(result['words']))
             yield SelfTestCase(Nemotron.new_task().transcribe(file, locale), check_offline)
@@ -137,3 +144,19 @@ class NemotronController(DockerMarshallingController[NemotronSettings]):
                 finals = [e for e in events if e['is_final'] and e['stream'] == locale]
                 _assert_text(tc, expected, finals[-1]['text'])
             yield SelfTestCase(Nemotron.new_task().transcribe_stream_languages(chunks, ['auto', 'en-US', 'de-DE']), check_languages)
+
+        # An LM of the sample texts, installed as a model of its own with the GGUF of the default model. Its spec copies
+        # the installed one: with another size or sha256 the installer would replace the GGUF they share
+        filename, locale, _, expected = SAMPLES[0]
+        lm_texts = ['Set the timer for five minutes.', 'Stelle den Timer auf fünf Minuten.']
+
+        def check_lm(result, api, tc):
+            arpa = api.cache.read_file(result).content
+            tc.assertTrue(arpa.lstrip().startswith(b'\\data\\'), arpa[:100])
+            api.resources(Nemotron).upload('models/self-test.arpa', arpa)
+            installed = self.get_installer().get_model_spec(NemotronModels.multilingual.value)
+            spec = replace(installed, lm_filename='self-test.arpa')
+            api.execute(Nemotron.new_task().download_model('self-test-lm', spec))
+            result = api.execute(Nemotron.new_task().transcribe(File.read(folder / filename), locale, model='self-test-lm'))
+            _assert_text(tc, expected, result['text'])
+        yield SelfTestCase(Nemotron.new_task().build_lm(lm_texts, [s[1] for s in SAMPLES]), check_lm)
