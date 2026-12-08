@@ -24,7 +24,8 @@ def _train(run: str, parameters: NemotronTraining.Parameters, data: Path) -> lis
 def train(run: str, parameters: NemotronTraining.Parameters, folder: Path | None = None) -> list[NemotronTraining.Checkpoint]:
     """
     Trains a LoRA adapter on NemotronTraining under the training id `run`. The manifests of `parameters` are relative to $datasets/.
-    The cache is in $runs/`run`/training: a stopped run joins its job again, delete the folder to train anew.
+    The cache is in $runs/`run`/training: a stopped run joins its job again. To train anew, delete $runs/`run` as a whole:
+    its exports are of the old training.
     """
     Chara.start(run_folder(run, folder)/'training')
     return Chara.call(_train)(run, parameters, data_folder(folder))

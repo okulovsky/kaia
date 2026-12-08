@@ -39,7 +39,10 @@ def zip_manifests(data: Path, manifests: list[str], extra_folders: list[str], pa
                 if line.strip():
                     add(manifest_path.parent/json.loads(line)['audio'])
         for folder in extra_folders:
-            for source in sorted((data/folder).rglob('*')):
-                if source.is_file():
-                    add(source)
+            files = sorted(f for f in (data/folder).rglob('*') if f.is_file())
+            # train_lora.py reads the .wav files of noise_dir and makes white noise without them, so a wrong folder is an error
+            if not any(f.suffix == '.wav' for f in files):
+                raise ValueError(f'No .wav files in {data/folder}')
+            for source in files:
+                add(source)
     return path

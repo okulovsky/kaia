@@ -1,6 +1,8 @@
 import random
+import tempfile
+from pathlib import Path
 from unittest import TestCase
-from chara.nlu.nemotron_tuning import manifest, metrics, words
+from chara.nlu.nemotron_tuning import common, compare, export, manifest, metrics, words
 
 
 class MadeUpWordsTestCase(TestCase):
@@ -125,3 +127,33 @@ class ManifestTestCase(TestCase):
 
     def test_model_writes_without_the_stars_of_paraphrasing(self):
         self.assertEqual('Come on, call Kagami already!', manifest.as_model_writes('come on**, call Kagami already!'))
+
+
+class ExportTestCase(TestCase):
+    def test_another_checkpoint_under_the_same_name_is_an_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'export-tuned.json'
+            first = dict(training_id='run1', checkpoint='best', step=1500, strength=0.4)
+            export.check_arguments(path, first)
+            export.check_arguments(path, first)
+            with self.assertRaises(ValueError):
+                export.check_arguments(path, dict(first, strength=0.3))
+
+    def test_the_results_of_a_reinstalled_model_are_forgotten(self):
+        with tempfile.TemporaryDirectory() as folder:
+            results = Path(folder)/'$compare'/'general-words-test'
+            results.mkdir(parents=True)
+            for name in ('nemotron-languages-tuned.jsonl', 'nemotron-auto-tuned.jsonl', 'nemotron-languages-x-tuned.jsonl',
+                         'nemotron-languages.jsonl'):
+                (results/name).write_text('{}')
+            forgotten = compare.forget('tuned', Path(folder))
+            self.assertEqual(['nemotron-auto-tuned.jsonl', 'nemotron-languages-tuned.jsonl'], sorted(p.name for p in forgotten))
+            self.assertEqual(['nemotron-languages-x-tuned.jsonl', 'nemotron-languages.jsonl'], sorted(p.name for p in results.iterdir()))
+
+    def test_a_noise_folder_without_wav_files_is_an_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            manifest.write(data/'train.jsonl', [dict(audio='a.wav', text='Call Anna.', language='en-US')])
+            (data/'a.wav').write_bytes(b'RIFF')
+            with self.assertRaises(ValueError):
+                common.zip_manifests(data, ['train.jsonl'], ['musan'], data/'out'/'dataset.zip')

@@ -53,8 +53,22 @@ def duration(data_path: str) -> float:
         return w.getnframes() / w.getframerate()
 
 
+def results_name(system: str, model: str | None) -> str:
+    return f'{system}-{model}.jsonl' if model and system.startswith('nemotron') else f'{system}.jsonl'
+
+
+def forget(model: str, folder: Path | None = None) -> list[Path]:
+    """Deletes the results of the Nemotron model `model`: after a new GGUF under its name they belong to another model"""
+    stale = [path for manifest_folder in sorted(((folder or default_folder())/'$compare').glob('*'))
+             for system in SYSTEMS if system.startswith('nemotron')
+             for path in [manifest_folder/results_name(system, model)] if path.is_file()]
+    for path in stale:
+        path.unlink()
+    return stale
+
+
 def run(api, system: str, items: list[dict], out: Path, model: str | None) -> list[dict]:
-    path = out/(f'{system}-{model}.jsonl' if model and system.startswith('nemotron') else f'{system}.jsonl')
+    path = out/results_name(system, model)
     done = {}
     if path.is_file():
         done = {r['audio']: r for r in map(json.loads, path.read_text().splitlines())}
@@ -104,9 +118,9 @@ def compare(manifest_name: str, systems: tuple[str, ...] = ('nemotron-languages'
 
 
 if __name__ == '__main__':
-    # Real speech must not get worse: keep the WER of the tuned model within about 0.01 of the stock one
-    compare('general/words-test.jsonl')
+    # Real speech must not get worse: keep the WER of the tuned model within about 0.01 of the base exported by export.py
+    compare('general/words-test.jsonl', nemotron_model='run1-base')
     compare('general/words-test.jsonl', nemotron_model='multilingual-tuned')
     # The made-up words, by group
-    #compare('dev/words-test.jsonl')
+    #compare('dev/words-test.jsonl', nemotron_model='run1-base')
     #compare('dev/words-test.jsonl', nemotron_model='multilingual-tuned')
