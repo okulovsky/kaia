@@ -1,6 +1,6 @@
 """
-LoRA fine-tuning of Nemotron 3.5 ASR with Transformers, on a GPU or a CPU. The copy of chara/nlu/nemotron_tuning/train_lora.py
-that the container runs: the best adapter by the WER on the dev set is kept in <out>/adapter, and with --keep-intermediate
+LoRA fine-tuning of Nemotron 3.5 ASR with Transformers, on a GPU or a CPU, in the container of NemotronTraining:
+the best adapter by the WER on the dev set is kept in <out>/adapter, and with --keep-intermediate
 the adapter of each evaluation in <out>/adapters/step-NNNNNN. The merge is the service's export, at a chosen strength.
 """
 import argparse

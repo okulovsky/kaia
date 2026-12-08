@@ -4,7 +4,7 @@ as trained: a lower strength is a way to keep the general WER within the limit w
 
     python merge_lora.py --adapter <run>/adapter --strength 0.4 --out <run>/merged-0.4
 
-The copy of chara/nlu/nemotron_tuning/merge_lora.py that the container runs.
+It runs in the container of NemotronTraining.
 """
 import argparse
 from pathlib import Path

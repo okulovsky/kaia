@@ -1,6 +1,6 @@
 """
 Converts a model merged by merge_lora.py into the GGUF of NeMo-Speech.cpp, the runtime of the Nemotron decider.
-The copy of chara/nlu/nemotron_tuning/export_gguf.py that the container runs: the checkout of NeMo-Speech.cpp and the
+It runs in the container of NemotronTraining: the checkout of NeMo-Speech.cpp and the
 environment of its converter are in the image, at NEMO_SPEECH_COMMIT of the controller.
 
 convert_model.py of NeMo-Speech.cpp reads .nemo, and the names of the weights in Transformers and in NeMo differ.
