@@ -1,13 +1,6 @@
 import random
-import sys
-from pathlib import Path
 from unittest import TestCase
-import chara
-
-sys.path.insert(0, str(Path(chara.__file__).parent/'nlu'/'nemotron_tuning'))
-import manifest  # noqa: E402
-import metrics  # noqa: E402
-import words  # noqa: E402
+from chara.nlu.nemotron_tuning import manifest, metrics, words
 
 
 class MadeUpWordsTestCase(TestCase):
@@ -132,6 +125,3 @@ class ManifestTestCase(TestCase):
 
     def test_model_writes_without_the_stars_of_paraphrasing(self):
         self.assertEqual('Come on, call Kagami already!', manifest.as_model_writes('come on**, call Kagami already!'))
-
-    def test_transcript_closes_with_the_language_tag(self):
-        self.assertEqual('Call Anna. <en-US>', manifest.transcript(dict(text='Call Anna.', language='en-US')))

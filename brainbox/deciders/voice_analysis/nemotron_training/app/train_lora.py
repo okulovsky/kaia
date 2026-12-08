@@ -1,10 +1,7 @@
 """
-LoRA fine-tuning of Nemotron 3.5 ASR with Transformers, in its own environment (requirements.txt), on a GPU or a CPU.
-
-    python chara/nlu/nemotron_tuning/train_lora.py --train <data>/train.jsonl --dev <data>/dev.jsonl --out <run>
-
-The best adapter by the WER on the dev set is kept in <run>/adapter, and merged into the weights in <run>/merged,
-which export_gguf.py converts for NeMo-Speech.cpp. See README.md for the settings.
+LoRA fine-tuning of Nemotron 3.5 ASR with Transformers, on a GPU or a CPU. The copy of chara/nlu/nemotron_tuning/train_lora.py
+that the container runs: the best adapter by the WER on the dev set is kept in <out>/adapter, and with --keep-intermediate
+the adapter of each evaluation in <out>/adapters/step-NNNNNN. The merge is the service's export, at a chosen strength.
 """
 import argparse
 import json
@@ -23,7 +20,6 @@ from sentencepiece import SentencePieceProcessor
 from transformers import AutoConfig, AutoProcessor, Nemotron3_5AsrForRNNT, get_cosine_schedule_with_warmup
 import manifest
 from manifest import MODEL, NEMO_FILE, REVISION
-from merge_lora import merge
 from metrics import word_error_rate
 
 SAMPLE_RATE = 16000
@@ -157,7 +153,7 @@ def main():
     parser.add_argument('--snr', type=float, nargs=2, default=(5, 30))
     parser.add_argument('--eval-every', type=int, default=250)
     parser.add_argument('--dev-limit', type=int, default=300)
-    parser.add_argument('--always-merge', action='store_true', help='merge the last adapter if none got better than the base model')
+    parser.add_argument('--keep-intermediate', action='store_true', help='keep the adapter of each evaluation')
     parser.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     parser.add_argument('--seed', type=int, default=0)
     args = parser.parse_args()
@@ -214,6 +210,8 @@ def main():
         entry = dict(step=step, loss=None if loss is None else round(loss.item(), 4), skipped=skipped, seconds=round(time.time() - begin, 2))
         if step % args.eval_every == 0 or step == args.steps:
             entry['dev'] = word_error_rate(dev, transcribe(model, processor, dev, args.device))
+            if args.keep_intermediate:
+                model.save_pretrained(out/'adapters'/f'step-{step:06d}')
             if entry['dev']['all'] < best:
                 best = entry['dev']['all']
                 model.save_pretrained(out/'adapter')
@@ -223,12 +221,9 @@ def main():
         (out/'log.json').write_text(json.dumps(log, indent=1))
 
     if not saved:
-        if not args.always_merge:
-            print('The dev WER never got better than the base model; nothing to merge')
-            return
-        model.save_pretrained(out/'adapter')
-    merge(out/'adapter', 1.0, out/'merged')
-    print(f'dev WER {log["base_dev"]["all"]} -> {best}; merged model in {out/"merged"}')
+        print('The dev WER never got better than the base model; no best adapter')
+    else:
+        print(f'dev WER {log["base_dev"]["all"]} -> {best}; the best adapter is in {out/"adapter"}')
 
 
 if __name__ == '__main__':

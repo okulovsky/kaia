@@ -1,8 +1,7 @@
 """
-Converts a model merged by train_lora.py or merge_lora.py into the GGUF of NeMo-Speech.cpp, the runtime of the Nemotron decider.
-
-    python chara/nlu/nemotron_tuning/export_gguf.py --merged <run>/merged --out <run>/nemotron-tuned.q8_0.gguf \
-        --nemo-speech <checkout of NVIDIA/NeMo-Speech.cpp> --converter-python <its venv>/bin/python
+Converts a model merged by merge_lora.py into the GGUF of NeMo-Speech.cpp, the runtime of the Nemotron decider.
+The copy of chara/nlu/nemotron_tuning/export_gguf.py that the container runs: the checkout of NeMo-Speech.cpp and the
+environment of its converter are in the image, at NEMO_SPEECH_COMMIT of the controller.
 
 convert_model.py of NeMo-Speech.cpp reads .nemo, and the names of the weights in Transformers and in NeMo differ.
 So the merged weights are put into a copy of the original .nemo by a mapping found on the original weights:
@@ -21,9 +20,6 @@ import torch
 from huggingface_hub import hf_hub_download
 from safetensors import safe_open
 from manifest import MODEL, NEMO_FILE, REVISION
-
-# The same as in brainbox/deciders/voice_analysis/nemotron/controller.py
-NEMO_SPEECH_COMMIT = '1a7e945f3e5553bc51995a1a7ec361ccee3c7280'
 
 
 class LazyTensors:
@@ -112,14 +108,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--merged', required=True, help='the folder of the merged model (model.safetensors)')
     parser.add_argument('--out', required=True, help='the GGUF to write')
-    parser.add_argument('--nemo-speech', required=True, help=f'checkout of NVIDIA/NeMo-Speech.cpp at {NEMO_SPEECH_COMMIT[:7]}')
+    parser.add_argument('--nemo-speech', required=True, help='checkout of NVIDIA/NeMo-Speech.cpp')
     parser.add_argument('--converter-python', required=True, help='python of an environment with its requirements.txt')
     parser.add_argument('--outtype', default='q8_0', help='the published model is q8_0')
     args = parser.parse_args()
 
-    commit = subprocess.run(['git', '-C', args.nemo_speech, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    if commit != NEMO_SPEECH_COMMIT:
-        print(f'Warning: NeMo-Speech.cpp is at {commit[:7]}, not at {NEMO_SPEECH_COMMIT[:7]}')
     out = Path(args.out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     source = Path(hf_hub_download(MODEL, NEMO_FILE, revision=REVISION))

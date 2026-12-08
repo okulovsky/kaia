@@ -1,17 +1,13 @@
 """
 The manifest of a speech dataset: a JSON line per utterance with
 `audio` (the path relative to the manifest), `text` (as Nemotron writes it) and `language` (the model's locale).
-No heavy imports: the dataset is built in the environment of Kaia, the model is trained in another one.
+NemotronTraining reads the same format, with its own copy of this file.
 """
 import json
 import re
 from pathlib import Path
 
 LOCALES = {'en': 'en-US', 'de': 'de-DE', 'ru': 'ru-RU'}
-# The model all the scripts work with
-MODEL = 'nvidia/nemotron-3.5-asr-streaming-0.6b'
-REVISION = 'ea30d66debe3740a08b573244286791d423d6b3e'
-NEMO_FILE = 'nemotron-3.5-asr-streaming-0.6b.nemo'
 
 
 def as_model_writes(text: str) -> str:
@@ -22,11 +18,6 @@ def as_model_writes(text: str) -> str:
         return text
     text = text[0].upper() + text[1:]
     return text if text[-1] in '.!?' else text + '.'
-
-
-def transcript(record: dict) -> str:
-    """What the model is trained to write: the text, and the tag of the language closing it"""
-    return f"{record['text']} <{record['language']}>"
 
 
 def write(path: Path, records: list[dict]):

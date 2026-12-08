@@ -7,8 +7,6 @@ with a slot, and the slot gets one of three groups of words:
     names:   the long names of the testbed intents (chara/nlu/testbed/intents.py);
     new:     a made-up word, the test words are never in the training set.
 The difference between the groups shows what an unknown word does to itself and to the words around it.
-
-No heavy imports, as in manifest.py.
 """
 import random
 from dataclasses import dataclass
