@@ -148,7 +148,8 @@ class TrainingTransportTests(unittest.TestCase):
         }
         self.assertEqual(set(endpoints), {
             "readiness", "describe", "train", "export",
-            "generation_resources", "negative_texts", "normalize", "features",
+            "generation_resources", "negative_texts", "negative_candidates", "normalize", "augment", "augmentation_resources", "features",
+            "feature_extractor", "extract_prepared_features",
             "begin_generation", "generation_step", "generation_sample", "finish_generation",
             "get_generation", "export_generation", "export_dataset", "train_generated",
         })

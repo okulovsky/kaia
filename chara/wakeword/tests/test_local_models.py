@@ -37,7 +37,10 @@ class LocalTextTests(unittest.TestCase):
     def test_checkpoint_tokenizer_namespace_is_compatible(self):
         import io
 
-        from dp.preprocessing.text import SequenceTokenizer
+        try:
+            from dp.preprocessing.text import SequenceTokenizer
+        except ImportError:
+            self.skipTest("requires the legacy checkpoint installer dependency")
 
         from chara.wakeword.generation.local.phonemizer import (
             TokenizerUnpickler,
@@ -51,38 +54,49 @@ class LocalTextTests(unittest.TestCase):
             SequenceTokenizer,
         )
 
-    def test_dictionary_word_generates_negatives_without_model_download(self):
-        with patch("requests.get") as download:
-            result = texts.generate_adversarial_texts("computer", 2)
-            self.assertTrue(result)
-            self.assertNotIn("computer", result)
-            download.assert_not_called()
+    def test_threshold_and_manual_homophone_priority(self):
+        try:
+            from phonemenal import fallback
+        except ImportError:
+            self.skipTest("requires decider phonemenal dependency")
 
-    def test_unknown_word_uses_explicit_checkpoint_only(self):
-        from dp.phonemizer import Phonemizer
-
-        with tempfile.TemporaryDirectory() as tmp:
-            checkpoint = Path(tmp) / "model.pt"
-            checkpoint.write_bytes(b"fixture")
-            phones = lambda word: [] if word == "unknownfixture" else ["K AH0 M"]
-            with (
-                patch.object(texts.pronouncing, "phones_for_word", side_effect=phones),
-                patch.object(texts.pronouncing, "search", return_value=["commuter"]),
-                patch.object(
-                    Phonemizer,
-                    "from_checkpoint",
-                    return_value=lambda word, lang: "[K][AH0][M]",
-                ) as loader,
-                patch("requests.get") as download,
-            ):
-                result = texts.generate_adversarial_texts(
-                    "unknownfixture", 1, phonemizer_path=checkpoint
-                )
-                self.assertEqual(result, ["commuter"])
-                loader.assert_called_once_with(str(checkpoint))
-                download.assert_not_called()
-                with self.assertRaises(ValueError):
-                    texts.generate_adversarial_texts("unknownfixture", 1)
+        phones = {
+            "ray": [["R", "EY1"]],
+            "rey": [["R", "EY1"]],
+            "gray": [["G", "R", "EY1"]],
+            "grey": [["G", "R", "EY1"]],
+        }
+        with (
+            patch(
+                "phonemenal.core.get_dict",
+                return_value={"gray": [], "ray": [], "far": []},
+            ),
+            patch(
+                "phonemenal.core.get_phonemes",
+                side_effect=lambda word: phones.get(word, []),
+            ),
+            patch(
+                "phonemenal.homophones.find_similar",
+                return_value=[
+                    {"word": "ray", "score": 1.0},
+                    {"word": "gray", "score": 0.6},
+                ],
+            ),
+            patch.object(
+                fallback,
+                "similarity",
+                side_effect=lambda _, b: (
+                    0.6 if b == fallback.phonetic_key("gray") else 0.59
+                ),
+            ),
+        ):
+            self.assertEqual(
+                texts.negative_candidates(
+                    ["ayanami rey"], ["ayanami grey", "ayanami ray"]
+                ),
+                ["ayanami grey", "gray gray", "gray ray"],
+            )
+            self.assertEqual(texts.negative_candidates(["kaia"]), ["gray"])
 
 
 if __name__ == "__main__":

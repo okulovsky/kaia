@@ -3,6 +3,44 @@
 from dataclasses import dataclass, field
 
 
+@dataclass(frozen=True)
+class AudioGenerationSettings:
+    language_code: str = "en"
+    prefix: str = "Hi "
+    suffix: str = " go."
+    model: str = "mini-v1"
+    seed: int = 42
+    voices_per_batch: int = 4
+    options_per_voice: int = 4
+    batch_size: int = 100
+    max_iterations: int = 10_000
+    reporting: bool = False
+
+
+@dataclass(frozen=True)
+class DatasetPreparationSettings:
+    seed: int = 42
+    validation_fraction: float = 0.25
+    minimum_positive_train: int = 2000
+    minimum_positive_validation: int = 500
+    augmentation_batch_size: int = 16
+    processing_batch_size: int = 64
+
+    def validate(self):
+        sizes = (
+            self.minimum_positive_train,
+            self.minimum_positive_validation,
+            self.augmentation_batch_size,
+            self.processing_batch_size,
+        )
+        if any(type(size) is not int or size < 1 for size in sizes):
+            raise ValueError("Minimum counts and batch size must be positive integers")
+        if type(self.seed) is not int or not 0 <= self.seed < 2**32:
+            raise ValueError("seed must be an unsigned 32-bit integer")
+        if not 0 < self.validation_fraction < 1:
+            raise ValueError("validation_fraction must be between zero and one")
+
+
 @dataclass
 class GenerationSettings:
     language_code: str = "en"  # The similar-word generator currently supports English only.

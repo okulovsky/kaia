@@ -11,6 +11,7 @@ PACKAGES = {
     "onnxruntime": "1.17.3", "torch": "2.2.2+cpu", "torchaudio": "2.2.2+cpu",
     "audiomentations": "0.33.0", "torch-audiomentations": "0.11.1",
     "speechbrain": "0.5.16", "datasets": "2.19.2", "deep-phonemizer": "0.0.19",
+    "phonemenal": "0.2.0",
 }
 
 
@@ -36,4 +37,10 @@ def issues():
         errors.append("openwakeword: not installed in WakewordTraining")
     if not shutil.which("ffmpeg"):
         errors.append("ffmpeg: missing from the WakewordTraining image")
+    try:
+        from nltk.data import find
+
+        find("corpora/cmudict")
+    except (ImportError, LookupError):
+        errors.append("CMUdict: missing from the WakewordTraining image")
     return errors

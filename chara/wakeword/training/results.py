@@ -30,6 +30,17 @@ def download(api, cache_name, root, reference, model_name):
     ):
         raise ValueError("result checksum mismatch")
     temporary.replace(archive)
+    return unpack_result(archive, root, reference, model_name)
+
+
+def unpack_result(archive, root, reference, model_name):
+    root = Path(root)
+    archive = Path(archive)
+    if (
+        archive.stat().st_size != reference["archive_size"]
+        or sha256(archive) != reference["archive_sha256"]
+    ):
+        raise ValueError("result archive checksum mismatch")
     with tempfile.TemporaryDirectory(dir=root) as folder:
         extracted = extract_archive(
             archive,

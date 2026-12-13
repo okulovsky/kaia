@@ -1,17 +1,27 @@
-"""Small runs matching the former smoke configuration; other values are inherited."""
+"""Settings for a short run of the WAV pipelines."""
 
 from dataclasses import dataclass, field
 
-from .settings import GenerationSettings, TrainingSettings
+from .audio_generation import AudioGenerationSettings
+from .dataset_preparation import DatasetPreparationSettings
+from .settings import TrainingSettings
+
+SMOKE_MODEL_NAME = "computer_smoke"
 
 
-@dataclass
-class SmokeGenerationSettings(GenerationSettings):
-    positive_train: int = 2  # Two accepted wake-word recordings for training.
-    positive_test: int = 2  # Two accepted wake-word recordings for validation.
-    negative_train: int = 2  # Two similar-word recordings for training.
-    negative_test: int = 2  # Two similar-word recordings for validation.
-    batch_size: int = 2  # Small synthesis batches; eight accepted recordings in total.
+@dataclass(frozen=True)
+class SmokeGenerationSettings(AudioGenerationSettings):
+    voices_per_batch: int = 2
+    options_per_voice: int = 2
+    max_iterations: int = 8
+    reporting: bool = True
+
+
+@dataclass(frozen=True)
+class SmokeDatasetPreparationSettings(DatasetPreparationSettings):
+    minimum_positive_train: int = 2
+    minimum_positive_validation: int = 1
+    processing_batch_size: int = 4
 
 
 @dataclass
@@ -24,4 +34,4 @@ class SmokeTrainingSettings(TrainingSettings):
     accumulation_examples: int = 8  # Accumulate gradients over eight examples.
     max_negative_weight: float = 10.0  # Initial upper limit for the negative-example weight.
     minimum_positive_train: int = 2  # Accept the small dataset produced by smoke generation.
-    minimum_positive_validation: int = 2  # Require two original validation recordings.
+    minimum_positive_validation: int = 1  # Match the smoke preparation minimum.

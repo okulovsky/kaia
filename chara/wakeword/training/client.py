@@ -163,6 +163,8 @@ class TrainingPipeline:
             )
         else:
             dataset_name = "wakeword-dataset." + self.request["task_id"] + ".zip"
+            # A local BrainBox with access to this path can receive self.archive directly.
+            # For a remote server, upload the archive to its cache and pass the cache name.
             if previous is None or (previous.finished and previous.error):
                 self.api.cache.upload(dataset_name, self.archive)
             task = WakewordTraining.new_task(id=self.request["task_id"]).train(

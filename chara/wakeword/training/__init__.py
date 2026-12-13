@@ -4,6 +4,10 @@ from .settings import TrainingSettings as TrainingSettings
 
 
 def __getattr__(name):
+    if name == "train_wakeword":
+        from .wav_pipeline import train_wakeword
+
+        return train_wakeword
     if name == "run_training":
         from .pipeline import run_training
 

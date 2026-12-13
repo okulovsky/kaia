@@ -65,6 +65,8 @@ class ServerTraining:
             raise ValueError("server resource profile mismatch")
         if profile["feature_space"] != manifest["feature_space"]:
             raise ValueError("incompatible background feature space")
+        if "background_identity" in expected and identity(profile) != expected["background_identity"]:
+            raise ValueError("background profile changed after feature extraction")
         return manifest, profile
 
     def _bind_request(self, root, manifest, profile, parameters, expected):

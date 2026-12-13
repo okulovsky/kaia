@@ -2,7 +2,10 @@
 
 import re
 
-from ..settings import GenerationSettings, TrainingSettings
+from ..audio_generation import generate_audio_dataset as generate_wakeword
+from ..settings import TrainingSettings
+
+__all__ = ["generate_wakeword", "train_wakeword"]
 
 
 def _model_folder(model_name):
@@ -16,32 +19,16 @@ def _model_folder(model_name):
     return Chara.Apis.content_folder / "wakeword" / model_name
 
 
-def generate_wakeword(model_name, wakewords, settings=None):
-    from chara import Chara
-    from .prepare import prepare_generation
-    from ..generation.pipeline import generate_dataset
-
-    folder = _model_folder(model_name) / "generation"
-    if not isinstance(wakewords, list):
-        raise ValueError("WAKEWORDS must be a nonempty list of strings")
-    parameters = (settings if settings is not None else GenerationSettings()).build(model_name, wakewords)
-    api = Chara.Apis.brainbox_api
-    api.wait_for_connection(30)
-    status = prepare_generation(api, settings=parameters)
-    if not status["ready"]:
-        raise RuntimeError("Wakeword generation resources are not ready")
-    result = generate_dataset(parameters, folder)
-    print(f"Wakeword dataset: {folder}")
-    return result
-
-
 def train_wakeword(model_name, settings=None, *, dataset=None):
+    from brainbox.deciders.voice_analysis.wakeword_training.runtime.manifests import (
+        validate_dataset,
+    )
     from chara import Chara
-    from .prepare import prepare_training
+
     from ..generation.io import read_json
     from ..generation.packaging import resolve_dataset
-    from brainbox.deciders.voice_analysis.wakeword_training.runtime.manifests import validate_dataset
     from ..training.client import train_dataset
+    from .prepare import prepare_training
 
     root = _model_folder(model_name)
     settings = settings if settings is not None else TrainingSettings()

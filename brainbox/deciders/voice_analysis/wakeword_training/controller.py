@@ -50,6 +50,14 @@ class WakewordTrainingController(DockerMarshallingController[WakewordTrainingSet
                 BrainboxImageBuilder.RequirementsLockTxt(),
                 BrainboxImageBuilder.KaiaFoundationDependencies(),
             ),
+            finishing_installation_steps=(
+                "ENV NLTK_DATA=/home/app/nltk_data",
+                (
+                    "RUN python -c \"import nltk; nltk.download('cmudict', "
+                    "download_dir='/home/app/nltk_data', raise_on_error=True); "
+                    "nltk.data.find('corpora/cmudict')\""
+                ),
+            ),
         )
 
     def get_installer(self) -> Installer:

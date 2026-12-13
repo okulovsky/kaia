@@ -28,7 +28,9 @@ class WakewordTrainingService(contract.IWakewordTraining):
         try:
             from wakeword_core.generation.worker import GenerationWorker
         except ImportError:
-            from brainbox.deciders.voice_analysis.wakeword_training.runtime.generation.worker import GenerationWorker
+            from brainbox.deciders.voice_analysis.wakeword_training.runtime.generation.worker import (
+                GenerationWorker,
+            )
         return GenerationWorker(self.installer.resources_folder)
 
     def generation_resources(self, parameters, prepare=False):
@@ -38,7 +40,9 @@ class WakewordTrainingService(contract.IWakewordTraining):
         try:
             from wakeword_core.generation.session import GenerationSession
         except ImportError:
-            from brainbox.deciders.voice_analysis.wakeword_training.runtime.generation.session import GenerationSession
+            from brainbox.deciders.voice_analysis.wakeword_training.runtime.generation.session import (
+                GenerationSession,
+            )
         return GenerationSession(self._generation())
 
     def begin_generation(self, parameters, voice_models):
@@ -76,8 +80,23 @@ class WakewordTrainingService(contract.IWakewordTraining):
     def negative_texts(self, parameters, resources, count):
         return self._generation().negative_texts(parameters, resources, count)
 
+    def negative_candidates(self, target_phrases, custom_negative_phrases=None):
+        return self._generation().negative_candidates(target_phrases, custom_negative_phrases)
+
     def normalize(self, samples, audio):
         return self._generation().normalize(samples, audio)
+
+    def augment(self, parameters, samples, audio):
+        return self._generation().augment(parameters, samples, audio)
+
+    def augmentation_resources(self):
+        return self._generation().augmentation_resources()
+
+    def feature_extractor(self):
+        return self._generation().feature_extractor()
+
+    def extract_prepared_features(self, request, audio):
+        return self._generation().extract_prepared_features(request, audio)
 
     def features(self, parameters, resources, samples, audio):
         return self._generation().features(parameters, resources, samples, audio)

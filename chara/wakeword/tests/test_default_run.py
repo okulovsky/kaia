@@ -23,9 +23,16 @@ class DefaultRunTests(unittest.TestCase):
         )))
 
     def create_dataset(self, model="test_model", words=None):
-        from brainbox.deciders.voice_analysis.wakeword_training.runtime.self_test import create_self_test_dataset
-        from brainbox.deciders.voice_analysis.wakeword_training.runtime.io import read_json, write_json
-        from brainbox.deciders.voice_analysis.wakeword_training.runtime.manifests import identity
+        from brainbox.deciders.voice_analysis.wakeword_training.runtime.io import (
+            read_json,
+            write_json,
+        )
+        from brainbox.deciders.voice_analysis.wakeword_training.runtime.manifests import (
+            identity,
+        )
+        from brainbox.deciders.voice_analysis.wakeword_training.runtime.self_test import (
+            create_self_test_dataset,
+        )
 
         folder = self.root / "wakeword" / model / "generation/portable-dataset"
         create_self_test_dataset(folder, {"fixture": True})
@@ -39,20 +46,12 @@ class DefaultRunTests(unittest.TestCase):
         return TrainingSettings(stage_steps=[1, 1, 1], minimum_positive_train=3, minimum_positive_validation=3)
 
     def test_generation_uses_model_name_and_chara_paths(self):
-        generate = Mock(return_value={"status": "complete"})
-        with (
-            patch("chara.wakeword.scripts.prepare.prepare_generation", return_value={"ready": True}) as prepare,
-            patch("chara.wakeword.scripts.prepare.prepare_training") as train_prepare,
-            patch("chara.wakeword.generation.pipeline.generate_dataset", generate),
-        ):
-            wakeword.generate_wakeword("test_model", ["hello computer"])
-        parameters, folder = generate.call_args.args
-        self.assertEqual(parameters.name, "test_model")
-        self.assertEqual(parameters.target_variants, ["hello computer"])
-        self.assertEqual(parameters.processing_backend, "brainbox-v1")
-        self.assertEqual(folder, self.root / "wakeword/test_model/generation")
-        self.assertIs(prepare.call_args.kwargs["settings"], parameters)
-        train_prepare.assert_not_called()
+        with patch("chara.wakeword.audio_generation.pipeline._run") as generate:
+            wakeword.generate_wakeword("test_model", ["hello computer"], 8, 8)
+        folder, request, _ = generate.call_args.args
+        self.assertEqual(request["model_name"], "test_model")
+        self.assertEqual(request["positive_phrases"], ["hello computer"])
+        self.assertEqual(folder, self.root / "wakeword/test_model/audio-generation")
 
     def test_training_links_by_name_without_generation_settings(self):
         dataset = self.create_dataset()
@@ -73,17 +72,19 @@ class DefaultRunTests(unittest.TestCase):
         self.api.execute.assert_not_called()
 
     def test_different_model_does_not_pick_an_unrelated_dataset(self):
-        with patch("chara.wakeword.scripts.prepare.prepare_training") as prepare:
-            with self.assertRaises(FileNotFoundError):
-                wakeword.train_wakeword("other_model")
+        with (
+            patch("chara.wakeword.scripts.prepare.prepare_training") as prepare,
+            self.assertRaises(FileNotFoundError),
+        ):
+            wakeword.train_wakeword("other_model")
         prepare.assert_not_called()
         self.api.wait_for_connection.assert_not_called()
 
     def test_invalid_name_and_empty_words_do_not_connect(self):
-        with self.assertRaisesRegex(ValueError, "MODEL_NAME"):
-            wakeword.generate_wakeword("../escape", ["hello"])
-        with self.assertRaisesRegex(ValueError, "target_variants"):
-            wakeword.generate_wakeword("test_model", [])
+        with self.assertRaisesRegex(ValueError, "model_name"):
+            wakeword.generate_wakeword("../escape", ["hello"], 8, 8)
+        with self.assertRaisesRegex(ValueError, "positive phrase"):
+            wakeword.generate_wakeword("test_model", [], 8, 8)
         self.api.wait_for_connection.assert_not_called()
 
     def test_training_accepts_another_models_dataset_without_server_generation(self):

@@ -55,6 +55,11 @@ class GenerationWorker:
         settings, current = self._settings_and_resources(parameters, resources)
         return generate_negative_texts(settings, current, count)
 
+    def negative_candidates(self, target_phrases, custom_negative_phrases=None):
+        from .texts import negative_candidates
+
+        return negative_candidates(target_phrases, custom_negative_phrases)
+
     def normalize(self, samples, audio):
         from .normalization import normalize
 
@@ -98,8 +103,29 @@ class GenerationWorker:
             raise
         return self._stream_archive(archive, temporary)
 
+    def augment(self, parameters, samples, audio):
+        from .augmentation import augment
+
+        return augment(self.root, parameters, samples, audio)
+
+    def augmentation_resources(self):
+        from .augmentation import describe_resources
+
+        return describe_resources(self.root)
+
+    def feature_extractor(self):
+        from .prepared_features import describe_extractor
+
+        return describe_extractor(self.root.parent)
+
+    def extract_prepared_features(self, request, audio):
+        from .prepared_features import extract_prepared_features
+
+        return extract_prepared_features(self.root.parent, request, audio)
+
     def features(self, parameters, resources, samples, audio):
         from collections import Counter
+
         from .features import compute
 
         settings, current = self._settings_and_resources(parameters, resources)
