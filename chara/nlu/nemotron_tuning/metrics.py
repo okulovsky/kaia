@@ -25,23 +25,26 @@ def with_slot(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r.get('word')]
 
 
-def slot_result(text: str, word: str, hypothesis: str) -> dict:
+def slot_result(text: str, word: str, hypothesis: str, accepted: list[str] | None = None) -> dict:
     """
     Splits the hypothesis into the words before the slot, the slot and the words after it, so that the errors are the smallest.
     `slot_errors` is the share of the wrong characters of the slot, `neighbour_errors` counts the wrong words around it.
+    A real word may have several right spellings (сгущёнка in English: sgushchenka, sguschenka): with `accepted`
+    the slot is scored against the nearest of the word and them.
     """
     reference = manifest.normalize(text).split()
     slot = manifest.normalize(word).split()
     start = next(i for i in range(len(reference)) if reference[i:i + len(slot)] == slot)
     before, after = reference[:start], reference[start + len(slot):]
-    spoken, written = ''.join(slot), manifest.normalize(hypothesis).split()
+    written = manifest.normalize(hypothesis).split()
+    targets = sorted(({''.join(slot)} | {''.join(manifest.normalize(a).split()) for a in accepted or []}) - {''})
 
     best = None
     for left in range(len(written) + 1):
         for right in range(left, len(written) + 1):
             neighbours = edit_distance(before, written[:left]) + edit_distance(after, written[right:])
             heard = ''.join(written[left:right])
-            slot_errors = min(1.0, edit_distance(spoken, heard) / len(spoken))
+            slot_errors = min(min(1.0, edit_distance(target, heard) / len(target)) for target in targets)
             if best is None or neighbours + slot_errors < best[0] + best[1]:
                 best = neighbours, slot_errors, heard
     return dict(
@@ -56,7 +59,7 @@ def slot_result(text: str, word: str, hypothesis: str) -> dict:
 
 def summary(rows: list[dict]) -> dict:
     """Rows are the records of a manifest with `hypothesis`"""
-    results = [slot_result(r['text'], r['word'], r['hypothesis']) for r in rows]
+    results = [slot_result(r['text'], r['word'], r['hypothesis'], r.get('accepted')) for r in rows]
     count = max(1, len(rows))
     return dict(
         count=len(rows),

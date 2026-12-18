@@ -22,19 +22,25 @@ def nemotron_chunks(data: bytes) -> list[bytes]:
     return [data[i:i + CHUNK_SIZE] for i in range(0, len(data), CHUNK_SIZE)]
 
 
-def nemotron_auto(api, data: bytes, name: str, model: str | None) -> str:
+def nemotron_auto(api, data: bytes, name: str, model: str | None, language: str) -> str:
     result = api.execute(Nemotron.new_task().transcribe_stream(nemotron_chunks(data), language='auto', model=model))
     return StreamingSTTService.read_final_text(api.cache.read_file(result).content)
 
 
-def nemotron_languages(api, data: bytes, name: str, model: str | None) -> str:
+def nemotron_forced(api, data: bytes, name: str, model: str | None, language: str) -> str:
+    """One stream in the language of the manifest, as when the language is given"""
+    result = api.execute(Nemotron.new_task().transcribe_stream(nemotron_chunks(data), language=language, model=model))
+    return StreamingSTTService.read_final_text(api.cache.read_file(result).content)
+
+
+def nemotron_languages(api, data: bytes, name: str, model: str | None, language: str) -> str:
     result = api.execute(Nemotron.new_task().transcribe_stream_languages(nemotron_chunks(data), languages=list(LANGUAGES), model=model))
     streams = StreamingSTTService.read_finals_by_stream(api.cache.read_file(result).content)
     return StreamingSTTService.choose_text(streams, LANGUAGES)
 
 
 def whisper(weight: float):
-    def transcribe(api, data: bytes, name: str, model: str | None) -> str:
+    def transcribe(api, data: bytes, name: str, model: str | None, language: str) -> str:
         api.cache.upload(name, data)
         return api.execute(WhisperKenLM.new_task().transcribe(name, weight=weight, languages=list(LANGUAGES)))
     return transcribe
@@ -44,6 +50,7 @@ SYSTEMS = {
     'whisper': whisper(0),
     'whisper-kenlm': whisper(0.5),
     'nemotron-auto': nemotron_auto,
+    'nemotron-forced': nemotron_forced,
     'nemotron-languages': nemotron_languages,
 }
 
@@ -78,14 +85,26 @@ def run(api, system: str, items: list[dict], out: Path, model: str | None) -> li
                 continue
             data = Path(item['audio']).read_bytes()
             begin = time.perf_counter()
-            hypothesis = SYSTEMS[system](api, data, f'compare-{Path(item["audio"]).name}', model)
+            hypothesis = SYSTEMS[system](api, data, f'compare-{Path(item["audio"]).name}', model, item['language'])
             row = dict(item, hypothesis=hypothesis, seconds=time.perf_counter() - begin)
             done[item['audio']] = row
             file.write(json.dumps(row, ensure_ascii=False) + '\n')
             file.flush()
             if (index + 1) % 50 == 0:
                 print(f'{system}: {index + 1}/{len(items)}', flush=True)
-    return [done[i['audio']] for i in items]
+    # The fields of the manifest as it is now (a spelling may have been added since), the hypothesis from the run
+    return [dict(i, hypothesis=done[i['audio']]['hypothesis'], seconds=done[i['audio']]['seconds']) for i in items]
+
+
+def compare_folder(manifest_name: str, folder: Path | None = None) -> Path:
+    return (folder or default_folder())/'$compare'/Path(manifest_name).with_suffix('').as_posix().replace('/', '-')
+
+
+def results(manifest_name: str, system: str, nemotron_model: str | None = None, folder: Path | None = None) -> list[dict]:
+    """The rows of the manifest $datasets/`manifest_name` with the `hypothesis` of `system`, run as compare() runs them"""
+    out = compare_folder(manifest_name, folder)
+    out.mkdir(parents=True, exist_ok=True)
+    return run(Chara.Apis.brainbox_api, system, manifest.read(data_folder(folder)/manifest_name), out, nemotron_model)
 
 
 def compare(manifest_name: str, systems: tuple[str, ...] = ('nemotron-languages',), nemotron_model: str | None = None,
@@ -95,14 +114,12 @@ def compare(manifest_name: str, systems: tuple[str, ...] = ('nemotron-languages'
     (<system>-<model>.jsonl with `nemotron_model`), and a stopped run continues. Returns the path of the report.
     """
     items = manifest.read(data_folder(folder)/manifest_name)
-    out = (folder or default_folder())/'$compare'/Path(manifest_name).with_suffix('').as_posix().replace('/', '-')
-    out.mkdir(parents=True, exist_ok=True)
+    out = compare_folder(manifest_name, folder)
     total = sum(duration(i['audio']) for i in items)
 
-    api = Chara.Apis.brainbox_api
     reports = []
     for system in systems:
-        rows = run(api, system, items, out, nemotron_model)
+        rows = results(manifest_name, system, nemotron_model, folder)
         rtf = sum(r['seconds'] for r in rows) / total
         wer = metrics.word_error_rate(rows, [r['hypothesis'] for r in rows])
         exact = sum(manifest.normalize(r['text']) == manifest.normalize(r['hypothesis']) for r in rows)
