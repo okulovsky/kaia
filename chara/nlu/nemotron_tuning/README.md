@@ -19,7 +19,8 @@ Their settings are in their `__main__`, the files are in `Chara.Apis.content_fol
 A manifest is a JSON line per utterance: `{"audio": "wavs/x.wav", "text": "Позвони Сакуре.", "language": "ru-RU"}`,
 the audio path relative to the manifest, the text written as Nemotron writes it (a capital letter, final punctuation).
 The phrases with a word in the slot also have `word` and `group`: `control` with ordinary words, `names` with the long
-names of the testbed, `new` with made-up words (`words.py`).
+names of the testbed, `new` with made-up words (`words.py`). A real word may have `accepted`, its right spellings
+(сгущёнка in English: sgushchenka, sguschenka): the slot is scored against the nearest of the word and them.
 
 The VoxCPM2 dataset goes to `$datasets/` as it is unpacked: `words-train.jsonl`, `words-ordinary.jsonl`, their `-part1`,
 `dev/words-test.jsonl` (the dev set that picks the step) and `general/words-test.jsonl` (FLEURS, the check that real speech
@@ -27,7 +28,14 @@ is not harmed).
 
 `build_dataset.py` makes such sets with Piper from `dataset.json` of Ultimate NLU, into `$datasets/piper/`: the test set,
 the training set without its words and speakers, the test in unseen carriers and the dev set. `copy_real` makes a test set
-of real recordings labelled in a `labels.json`.
+of real recordings labelled in a `labels.json`; `curves.py` takes it from `$datasets/real/`.
+
+`known_words.py` makes a training set from a list of words, the words a model must know (contacts, shopping items):
+each word is said alone by `voices_per_word` VoxCPM2 voices designed from descriptions (`voices.py`), into
+`words-alone.jsonl` and `wavs/`, with 0.3 s of silence around the word. `words_of` takes the words in the slot of
+manifests. A clip with too little or too much speech for the word is voiced again with another seed, then goes to
+`rejected.jsonl`. A stopped run continues, also with more words. To train on the words, give
+`words-alone/words-alone.jsonl` as `train` and the ordinary phrases as `replay`.
 
 ## Steps
 
@@ -53,4 +61,13 @@ of real recordings labelled in a `labels.json`.
    encoder in F16, the stock GGUF has them in q8_0. Installing a model under a name drops the old results of that name.
    On `general/words-test.jsonl` the WER of the tuned model should stay within about 0.01 of the base;
    if it grew more, export at a lower strength. On `dev/words-test.jsonl` it prints the made-up words by group:
-   `new` should get better, `control` should not get worse.
+   `new` should get better, `control` should not get worse. The systems: `nemotron-languages` listens in the three
+   languages at once and chooses one text (`StreamingSTTService.choose_text`), `nemotron-forced` listens in the language
+   of the manifest.
+4. `curves.py`: the columns of the comparison table at every checkpoint `step-NNNNNN` of a training with
+   `keep_intermediate`, to see how the model learned. Each checkpoint is exported at one strength and run on `SETS`:
+   `piper/unseen/words-unseen.jsonl` (Made-up word, Long name, Ordinary word, exactly and almost), `general/words-test.jsonl`
+   (FLEURS WER) and `real/real.jsonl` (Real commands, word for word); other sets with a word in the slot can be added,
+   e.g. a sample of the training words. `report` writes `$runs/<run>/curves.html` with the table and `curves.png`:
+   a panel per column, the base exported at the strength 0 at step 0 and dashed, the steps below and the passes over
+   the training set above.
