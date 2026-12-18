@@ -2,7 +2,9 @@
 Merges an adapter of train_lora.py into the weights. --strength scales the adapter before the merge, 1 is the adapter
 as trained: a lower strength is a way to keep the general WER within the limit without training again.
 
-    python chara/nlu/nemotron_tuning/merge_lora.py --adapter <run>/adapter --strength 0.4 --out <run>/merged-0.4
+    python merge_lora.py --adapter <run>/adapter --strength 0.4 --out <run>/merged-0.4
+
+It runs in the container of NemotronTraining.
 """
 import argparse
 from pathlib import Path
