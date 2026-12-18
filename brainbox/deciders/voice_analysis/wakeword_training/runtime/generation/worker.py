@@ -7,7 +7,7 @@ from pathlib import Path
 from foundation_kaia.marshalling import FileLikeHandler
 
 from ..archives import BUDGET, extract_archive, write_archive
-from ..io import read_json, sha256, write_json
+from ..io import sha256, write_json
 from ..manifests import PARTS, identity
 from .resources import ResourceInstaller, default_specs
 from .settings import GenerationSettings
@@ -27,9 +27,10 @@ class GenerationWorker:
         installer = ResourceInstaller(self.root)
         specs = settings.resource_specs or default_specs()
         if prepare:
-            requested = self.root / "requested.json"
-            reusable = (self.root / "manifest.json").is_file() and requested.is_file() and read_json(requested) == specs
-            result = installer.load(specs) if reusable else installer.prepare(specs)
+            try:
+                result = installer.load(specs)
+            except ValueError as error:
+                raise RuntimeError(f"WakewordTraining resources are not installed; run the decider installation ({error})") from error
         else:
             # Preparation verifies all hashes once; individual tasks check paths and versions.
             result = installer.load(specs, verify=False)

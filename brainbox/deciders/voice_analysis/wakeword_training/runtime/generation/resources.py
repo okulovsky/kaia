@@ -288,6 +288,14 @@ class ResourceInstaller:
             temporary = ready.with_suffix(".tmp")
             temporary.write_text(json.dumps(item, sort_keys=True))
             temporary.replace(ready)
+            keep = {path.resolve() for path in artifacts} | {ready.resolve()}
+            for path in folder.iterdir():
+                if path.resolve() in keep:
+                    continue
+                if path.is_dir():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
             result.append(item)
         versions = {
             name: importlib.metadata.version(name)
