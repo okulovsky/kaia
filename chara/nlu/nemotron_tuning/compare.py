@@ -1,14 +1,9 @@
 """
 The speech recognition systems of Kaia side by side on a manifest, through the research BrainBox as Kaia runs them.
-It works in the environment of Kaia. The results of each system are in <out>/<system>.jsonl, or <out>/<system>-<model>.jsonl
-with --nemotron-model, and a stopped run continues. The report is in <out>/report.txt.
-
-    python chara/nlu/nemotron_tuning/compare.py --manifest <data>/words-test.jsonl --out <run>
-
+A Nemotron model installed by export.py is compared with `nemotron_model`, the stock one without it.
 whisper-kenlm uses the KenLM that deploy_ultimate_nlu deployed, so deploy the NLU of the dataset first;
 a running WhisperKenLM keeps its old LM until it is restarted.
 """
-import argparse
 import json
 import time
 import wave
@@ -16,8 +11,8 @@ from pathlib import Path
 from avatar.daemon import StreamingSTTService
 from brainbox.deciders import Nemotron, WhisperKenLM
 from chara.common import Chara
-import manifest
-import metrics
+from chara.nlu.nemotron_tuning import manifest, metrics
+from chara.nlu.nemotron_tuning.common import data_folder, default_folder
 
 LANGUAGES = ('en', 'de', 'ru')
 CHUNK_SIZE = 7056
@@ -58,8 +53,22 @@ def duration(data_path: str) -> float:
         return w.getnframes() / w.getframerate()
 
 
+def results_name(system: str, model: str | None) -> str:
+    return f'{system}-{model}.jsonl' if model and system.startswith('nemotron') else f'{system}.jsonl'
+
+
+def forget(model: str, folder: Path | None = None) -> list[Path]:
+    """Deletes the results of the Nemotron model `model`: after a new GGUF under its name they belong to another model"""
+    stale = [path for manifest_folder in sorted(((folder or default_folder())/'$compare').glob('*'))
+             for system in SYSTEMS if system.startswith('nemotron')
+             for path in [manifest_folder/results_name(system, model)] if path.is_file()]
+    for path in stale:
+        path.unlink()
+    return stale
+
+
 def run(api, system: str, items: list[dict], out: Path, model: str | None) -> list[dict]:
-    path = out/(f'{system}-{model}.jsonl' if model and system.startswith('nemotron') else f'{system}.jsonl')
+    path = out/results_name(system, model)
     done = {}
     if path.is_file():
         done = {r['audio']: r for r in map(json.loads, path.read_text().splitlines())}
@@ -79,23 +88,21 @@ def run(api, system: str, items: list[dict], out: Path, model: str | None) -> li
     return [done[i['audio']] for i in items]
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--manifest', required=True)
-    parser.add_argument('--out', required=True)
-    parser.add_argument('--systems', nargs='+', default=list(SYSTEMS), choices=list(SYSTEMS))
-    parser.add_argument('--nemotron-model', default=None, help='a model of installation.yaml, e.g. the tuned one')
-    args = parser.parse_args()
-
-    items = manifest.read(args.manifest)
-    out = Path(args.out)
+def compare(manifest_name: str, systems: tuple[str, ...] = ('nemotron-languages',), nemotron_model: str | None = None,
+            folder: Path | None = None) -> Path:
+    """
+    Runs `systems` on the manifest $datasets/`manifest_name`. The results are in $compare/<manifest>/<system>.jsonl
+    (<system>-<model>.jsonl with `nemotron_model`), and a stopped run continues. Returns the path of the report.
+    """
+    items = manifest.read(data_folder(folder)/manifest_name)
+    out = (folder or default_folder())/'$compare'/Path(manifest_name).with_suffix('').as_posix().replace('/', '-')
     out.mkdir(parents=True, exist_ok=True)
     total = sum(duration(i['audio']) for i in items)
 
     api = Chara.Apis.brainbox_api
     reports = []
-    for system in args.systems:
-        rows = run(api, system, items, out, args.nemotron_model)
+    for system in systems:
+        rows = run(api, system, items, out, nemotron_model)
         rtf = sum(r['seconds'] for r in rows) / total
         wer = metrics.word_error_rate(rows, [r['hypothesis'] for r in rows])
         exact = sum(manifest.normalize(r['text']) == manifest.normalize(r['hypothesis']) for r in rows)
@@ -105,8 +112,15 @@ def main():
             lines += metrics.table(slotted)
         reports.extend(lines + [''])
         print('\n'.join(lines), flush=True)
-    (out/'report.txt').write_text('\n'.join(reports))
+    report = out/f'report-{nemotron_model or "base"}.txt'
+    report.write_text('\n'.join(reports))
+    return report
 
 
 if __name__ == '__main__':
-    main()
+    # Real speech must not get worse: keep the WER of the tuned model within about 0.01 of the base exported by export.py
+    compare('general/words-test.jsonl', nemotron_model='run1-base')
+    compare('general/words-test.jsonl', nemotron_model='multilingual-tuned')
+    # The made-up words, by group
+    #compare('dev/words-test.jsonl', nemotron_model='run1-base')
+    #compare('dev/words-test.jsonl', nemotron_model='multilingual-tuned')

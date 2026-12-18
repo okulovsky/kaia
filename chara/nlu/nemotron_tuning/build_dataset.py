@@ -1,21 +1,8 @@
 """
-Builds the speech datasets for the fine-tuning of Nemotron, in the environment of Kaia, with the research BrainBox running
-(`python brainbox/run_default.py`).
-
-    # The texts of the NLU dataset voiced by many Piper speakers: <out>/train.jsonl, <out>/dev.jsonl and <out>/wavs
-    python chara/nlu/nemotron_tuning/build_dataset.py tts --dataset <folder>/dataset.json --out <out>
-
-    # Phrases with made-up words: <out>/words-test.jsonl, <out>/words-train.jsonl with --train-per-language,
-    # <out>/words-unseen.jsonl with --unseen-per-group, <out>/words-ordinary.jsonl with --train-ordinary
-    python chara/nlu/nemotron_tuning/build_dataset.py words --dataset <folder>/dataset.json --out <out>
-
-    # Recordings of real voices as the test set: <out>/real.jsonl and <out>/real
-    python chara/nlu/nemotron_tuning/build_dataset.py real --labels labels.json --audio-dir <folder> --out <out>
-
-The dev set of tts has texts that are not in the training set, and speakers too where a language has enough of them.
-Russian has only four Piper voices: add real recordings or cloned voices for it, see README.md.
+Builds the speech datasets for the fine-tuning of Nemotron with Piper on the research BrainBox, into $datasets/ of common.py.
+The texts come from dataset.json of Ultimate NLU. The dev set of `voice_texts` has texts that are not in its training set,
+and speakers too where a language has enough of them. Russian has only four Piper voices: add real recordings or cloned voices.
 """
-import argparse
 import json
 import random
 import shutil
@@ -25,8 +12,9 @@ from brainbox.deciders import Piper
 from brainbox.deciders.voice_generation.piper.app.model import PiperModelSpec
 from brainbox.framework import BrainBoxSetup
 from chara.common import Chara
-import manifest
-import words as made_up
+from chara.nlu.scripts.common import default_ultimate_nlu_folder
+from chara.nlu.nemotron_tuning import manifest, words as made_up
+from chara.nlu.nemotron_tuning.common import data_folder
 
 PIPER_VOICES = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/'
 # Checked on ordinary phrases: Nemotron does not understand de_DE-mls and de_DE-ramona, and thorsten_emotional has
@@ -77,17 +65,17 @@ def split(items: list, dev_share: float, rnd: random.Random) -> tuple[list, list
     return items[dev_count:], items[:dev_count]
 
 
-def plan(texts_by_language: dict, catalog: dict, args, rnd: random.Random) -> list[dict]:
+def plan(texts_by_language: dict, catalog: dict, per_text: int, speakers_per_voice: int, dev_share: float, rnd: random.Random) -> list[dict]:
     jobs = []
     for language, texts in texts_by_language.items():
-        train_texts, dev_texts = split(sorted(texts), args.dev_share, rnd)
-        allowed = [s for s in speakers(catalog, language, args.speakers_per_voice, rnd) if s[0] not in TEST_VOICES[language]]
-        train_speakers, dev_speakers = split(allowed, args.dev_share, rnd)
+        train_texts, dev_texts = split(sorted(texts), dev_share, rnd)
+        allowed = [s for s in speakers(catalog, language, speakers_per_voice, rnd) if s[0] not in TEST_VOICES[language]]
+        train_speakers, dev_speakers = split(allowed, dev_share, rnd)
         # With too few speakers to hold any out, the dev set differs from the training set only in the texts
         dev_speakers = dev_speakers or train_speakers
         for part, part_texts, part_speakers in (('train', train_texts, train_speakers), ('dev', dev_texts, dev_speakers)):
             for text in part_texts:
-                for voice, speaker in rnd.sample(part_speakers, min(args.per_text, len(part_speakers))):
+                for voice, speaker in rnd.sample(part_speakers, min(per_text, len(part_speakers))):
                     jobs.append(dict(part=part, text=text, language=language, voice=voice, speaker=speaker))
     return jobs
 
@@ -124,66 +112,85 @@ def voice_over(jobs: list[dict], catalog: dict, out: Path, part_names: dict[str,
             print(part, len(records[part]), 'utterances in', out/file_name)
 
 
-def tts(args):
-    rnd = random.Random(args.seed)
+def read_dataset() -> list[dict]:
+    """dataset.json of Ultimate NLU, see chara/nlu/scripts"""
+    return json.loads((default_ultimate_nlu_folder()/'dataset.json').read_text())
+
+
+def voice_texts(out: Path, dataset: list[dict], per_text: int = 3, speakers_per_voice: int = 60, dev_share: float = 0.1,
+                limit: int | None = None, seed: int = 0):
+    """
+    The texts of `dataset` voiced by many Piper speakers, `per_text` speakers per text: `out`/train.jsonl, `out`/dev.jsonl
+    and `out`/wavs. `limit` takes that many texts per language, for a quick check.
+    """
+    rnd = random.Random(seed)
     texts_by_language = {}
-    for path in args.dataset:
-        for record in json.loads(Path(path).read_text()):
-            if record['language'] in VOICES:
-                texts_by_language.setdefault(record['language'], set()).add(manifest.as_model_writes(record['text']))
-    if args.limit is not None:
-        texts_by_language = {l: set(rnd.sample(sorted(t), min(args.limit, len(t)))) for l, t in texts_by_language.items()}
+    for record in dataset:
+        if record['language'] in VOICES:
+            texts_by_language.setdefault(record['language'], set()).add(manifest.as_model_writes(record['text']))
+    if limit is not None:
+        texts_by_language = {l: set(rnd.sample(sorted(t), min(limit, len(t)))) for l, t in texts_by_language.items()}
     catalog = piper_catalog()
-    jobs = plan(texts_by_language, catalog, args, rnd)
+    jobs = plan(texts_by_language, catalog, per_text, speakers_per_voice, dev_share, rnd)
     print(f'{len(jobs)} utterances: ' + ', '.join(f'{l} {sum(j["language"] == l for j in jobs)}' for l in texts_by_language))
 
-    voice_over(jobs, catalog, Path(args.out), dict(train='train.jsonl', dev='dev.jsonl'))
+    voice_over(jobs, catalog, out, dict(train='train.jsonl', dev='dev.jsonl'))
 
 
-def words(args):
-    """The words and the speakers of the test are never in the training set: the test measures hearing and not memory"""
-    rnd = random.Random(args.seed)
-    dataset = [r for path in args.dataset for r in json.loads(Path(path).read_text())]
+def voice_words(out: Path, dataset: list[dict], hold_out: tuple[Path, ...] = (), test_per_group: int = 100, unseen_per_group: int = 0,
+                train_per_language: int = 0, train_ordinary: int = 0, speakers_per_voice: int = 60, test_speakers_share: float = 0.2,
+                seed: int = 0):
+    """
+    Phrases with made-up words, never in the texts of `dataset`, into `out`:
+    words-test.jsonl, `test_per_group` phrases per language and group (control, names, new);
+    words-unseen.jsonl, `unseen_per_group` phrases per language and group in carriers the training never sees;
+    words-train.jsonl, `train_per_language` training phrases with made-up words per language;
+    words-ordinary.jsonl, `train_ordinary` phrases of `dataset` without names per language.
+    The words and the speakers of the manifests `hold_out` are not used: the test measures hearing and not memory.
+    """
+    rnd = random.Random(seed)
     known = {w for r in dataset for w in manifest.normalize(r['text']).split()}
-    held_out = [r for path in args.hold_out for r in manifest.read(path)]
+    held_out = [r for path in hold_out for r in manifest.read(path)]
     known |= {w for r in held_out for w in manifest.normalize(r['text']).split()}
     held_out_speakers = {r['voice'] for r in held_out if 'voice' in r}
     catalog = piper_catalog()
     jobs = []
     for language in made_up.LANGUAGES:
-        all_speakers = speakers(catalog, language, args.speakers_per_voice, rnd)
+        all_speakers = speakers(catalog, language, speakers_per_voice, rnd)
         many = [s for s in all_speakers if s[1] is not None]
         test_speakers = [s for s in all_speakers if s[0] in TEST_VOICES[language]]
-        test_speakers += rnd.sample(many, int(len(many) * args.test_speakers_share))
+        test_speakers += rnd.sample(many, int(len(many) * test_speakers_share))
         test_speakers = [s for s in test_speakers if speaker_name(*s) not in held_out_speakers]
         train_speakers = [s for s in all_speakers if s not in test_speakers and speaker_name(*s) not in held_out_speakers]
-        test = [p for group in made_up.GROUPS for p in made_up.phrases(language, group, args.test_per_group, rnd, known)]
-        unseen = [p for group in made_up.GROUPS for p in made_up.phrases(language, group, args.unseen_per_group, rnd, known, made_up.UNSEEN_SKILLS)]
-        train = made_up.phrases(language, 'new', args.train_per_language, rnd, known)
+        test = [p for group in made_up.GROUPS for p in made_up.phrases(language, group, test_per_group, rnd, known)]
+        unseen = [p for group in made_up.GROUPS for p in made_up.phrases(language, group, unseen_per_group, rnd, known, made_up.UNSEEN_SKILLS)]
+        train = made_up.phrases(language, 'new', train_per_language, rnd, known)
         # Names of the dataset would teach the `names` group of the test
         texts = sorted({r['text'].replace('**', '') for r in dataset
                         if r['language'] == language and not any(v['name'] == 'person' for v in r['values'])})
         ordinary = [dict(text=t, word='', group='ordinary', skill='', language=language)
-                    for t in rnd.sample(texts, min(args.train_ordinary, len(texts)))]
+                    for t in rnd.sample(texts, min(train_ordinary, len(texts)))]
         for part, part_phrases, part_speakers in (('test', test, test_speakers), ('unseen', unseen, test_speakers), ('train', train, train_speakers), ('ordinary', ordinary, train_speakers)):
             if part_phrases and not part_speakers:
-                raise ValueError(f'No {language} speakers are left for {part}: they are all in --hold-out')
+                raise ValueError(f'No {language} speakers are left for {part}: they are all in `hold_out`')
             for phrase in part_phrases:
                 voice, speaker = rnd.choice(part_speakers)
                 jobs.append(dict(phrase, part=part, text=manifest.as_model_writes(phrase['text']), voice=voice, speaker=speaker))
     print(f'{len(jobs)} utterances, test ' + str(sum(j['part'] == 'test' for j in jobs)))
-    voice_over(jobs, catalog, Path(args.out), {'test': 'words-test.jsonl', 'unseen': 'words-unseen.jsonl', 'train': 'words-train.jsonl', 'ordinary': 'words-ordinary.jsonl'})
+    voice_over(jobs, catalog, out, {'test': 'words-test.jsonl', 'unseen': 'words-unseen.jsonl', 'train': 'words-train.jsonl', 'ordinary': 'words-ordinary.jsonl'})
 
 
-def real(args):
-    """labels.json: [{"file": ..., "language": "ru", "text": ...}], the files are in --audio-dir"""
-    out = Path(args.out)
+def copy_real(out: Path, labels: Path, audio_folder: Path):
+    """
+    Recordings of real voices as a test set: `out`/real.jsonl and `out`/real.
+    `labels`: [{"file": ..., "language": "ru", "text": ...}], the files are in `audio_folder`
+    """
     (out/'real').mkdir(parents=True, exist_ok=True)
     records = []
-    for label in json.loads(Path(args.labels).read_text()):
+    for label in json.loads(labels.read_text()):
         if not label.get('text') or label.get('language') not in manifest.LOCALES:
             continue
-        shutil.copy(Path(args.audio_dir)/label['file'], out/'real'/Path(label['file']).name)
+        shutil.copy(audio_folder/label['file'], out/'real'/Path(label['file']).name)
         records.append(dict(audio=f'real/{Path(label["file"]).name}', text=manifest.as_model_writes(label['text']),
                             language=manifest.LOCALES[label['language']]))
     manifest.write(out/'real.jsonl', records)
@@ -191,30 +198,12 @@ def real(args):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    commands = parser.add_subparsers(dest='command', required=True)
-    p = commands.add_parser('tts')
-    p.add_argument('--dataset', action='append', required=True, help='dataset.json of the NLU (text, language), can be repeated')
-    p.add_argument('--out', required=True)
-    p.add_argument('--per-text', type=int, default=3, help='how many speakers voice each text')
-    p.add_argument('--speakers-per-voice', type=int, default=60, help='the speakers taken from a multi-speaker voice')
-    p.add_argument('--dev-share', type=float, default=0.1)
-    p.add_argument('--limit', type=int, default=None, help='texts per language, for a quick check')
-    p.add_argument('--seed', type=int, default=0)
-    p = commands.add_parser('words')
-    p.add_argument('--dataset', action='append', default=[], help='dataset.json of the NLU: the made-up words are not in its texts')
-    p.add_argument('--out', required=True)
-    p.add_argument('--test-per-group', type=int, default=100, help='test phrases per language and group (control, names, new)')
-    p.add_argument('--unseen-per-group', type=int, default=0, help='test phrases per language and group in carriers the training never sees')
-    p.add_argument('--train-per-language', type=int, default=0, help='training phrases with made-up words per language')
-    p.add_argument('--train-ordinary', type=int, default=0, help='ordinary phrases of --dataset per language, for --train of train_lora.py')
-    p.add_argument('--hold-out', action='append', default=[], help='a manifest whose words and speakers must not be used')
-    p.add_argument('--speakers-per-voice', type=int, default=60)
-    p.add_argument('--test-speakers-share', type=float, default=0.2)
-    p.add_argument('--seed', type=int, default=0)
-    p = commands.add_parser('real')
-    p.add_argument('--labels', required=True)
-    p.add_argument('--audio-dir', required=True)
-    p.add_argument('--out', required=True)
-    args = parser.parse_args()
-    {'tts': tts, 'words': words, 'real': real}[args.command](args)
+    data = data_folder()/'piper'
+    # The test set: 100 phrases per language and group
+    voice_words(data/'test', read_dataset())
+    # The training set: nothing from the test, neither words nor speakers
+    #voice_words(data/'train', read_dataset(), hold_out=(data/'test'/'words-test.jsonl',), test_per_group=0, train_per_language=5000, train_ordinary=1000)
+    # The second test, in carriers the training never sees: 30 phrases per language and group
+    #voice_words(data/'unseen', read_dataset(), hold_out=(data/'train'/'words-train.jsonl',), test_per_group=0, unseen_per_group=30)
+    # The dev set that chooses the step: another seed, the speakers of the training held out
+    #voice_words(data/'dev', read_dataset(), hold_out=(data/'train'/'words-train.jsonl',), test_per_group=10, seed=1)

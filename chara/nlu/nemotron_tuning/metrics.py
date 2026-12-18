@@ -2,11 +2,10 @@
 What happens to the word in the slot and to the words around it.
 
 A made-up word has no single right spelling, so the slot is scored by the character errors and not only by the exact match.
-No heavy imports, as in manifest.py.
 """
 from collections import defaultdict
-import manifest
-from manifest import edit_distance
+from chara.nlu.nemotron_tuning import manifest
+from chara.nlu.nemotron_tuning.manifest import edit_distance
 
 CLOSE = 0.25
 

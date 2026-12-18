@@ -1,0 +1,9 @@
+transformers==5.20.2
+peft==0.21.2
+safetensors
+huggingface_hub
+sentencepiece
+protobuf
+soundfile
+librosa
+numpy
