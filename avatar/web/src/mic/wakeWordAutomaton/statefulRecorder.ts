@@ -52,9 +52,10 @@ export class StatefulRecorder {
         }))
     }
 
-    async process(micData: MicData): Promise<void> {
+    async process(micData: MicData, bufferInStandby = false): Promise<void> {
         switch (this._state) {
             case RecorderState.Standby:
+                if (bufferInStandby) this.recorder.observe(micData)
                 break
             case RecorderState.Open:
                 this.recorder.observe(micData)

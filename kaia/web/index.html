@@ -29,6 +29,8 @@
     // 'alexa_porcupine' selects Alexa with Porcupine, as supported in wakeword_research.
     const WAKE_WORD_MODEL = 'computer_nanoWakeWord';
     const WAKE_WORD_THRESHOLD = 0.5; // ONNX score threshold; Porcupine uses its own default sensitivity.
+    const WAKE_WORD_PRE_ROLL_SECONDS = 0.17;
+    const COMMAND_END_SILENCE_SECONDS = 1.5;
     const MODEL_RESOURCES = '/resources/open/WakeWordModels';
     const WAKE_WORD_MODELS = {
       alexa: { keyword: 'alexa' },
@@ -79,9 +81,9 @@
     const audioController = new AudioController({ dispatcher, baseUrl: window.location.origin });
 
     const input    = new Microphone();
-    const recorder = new Recorder({ startBufferLength: 1.0, normalBufferLength: 0.3, dispatcher, baseUrl: window.location.origin });
+    const recorder = new Recorder({ startBufferLength: WAKE_WORD_PRE_ROLL_SECONDS, normalBufferLength: 0.3, dispatcher, baseUrl: window.location.origin });
     const stateful = new StatefulRecorder({ recorder, dispatcher });
-    const silence  = new SilenceDetector({ timeBetweenReportsInSeconds: 0.5, decisionWindowSeconds: 1.0, reportingWindowSeconds: 0.1, silenceLevel: 0.01, dispatcher });
+    const silence  = new SilenceDetector({ timeBetweenReportsInSeconds: 0.5, decisionWindowSeconds: COMMAND_END_SILENCE_SECONDS, reportingWindowSeconds: 0.1, silenceLevel: 0.01, dispatcher });
     //const inner     = new KaldiWakeWordDetector({ sampleRateOfTheModel: 16000, words: ['computer'], modelUrl: `/frontend/models/vosk-model-small-en-us-0.15.zip?v=${v}`, dispatcher });
     const inner    = useOpenWakeWord
       ? new OpenWakeWordDetector({ dispatcher, keyword: wakeWordModel.keyword,
@@ -94,7 +96,7 @@
     // Preserve the existing external silence gate for Alexa and Porcupine.
     const wake     = wakeWordModel.modelUrl ? heard
       : new SilenceControllingWakeWordDetector({ detector: heard, dispatcher });
-    const automaton   = new Automaton({ silenceDetector: silence, wakeWordDetector: wake, statefulRecorder: stateful, dispatcher });
+    const automaton   = new Automaton({ silenceDetector: silence, wakeWordDetector: wake, statefulRecorder: stateful, dispatcher, continuousCommandMinSeconds: COMMAND_END_SILENCE_SECONDS });
     const controller  = new MicController(input, m => automaton.process(m));
 
     const webcam = new Webcam();

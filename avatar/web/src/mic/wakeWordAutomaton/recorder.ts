@@ -111,8 +111,12 @@ export class Recorder {
         // Flush pre-roll — awaited for the same reason
         if (!this.startBuffer.isEmpty) {
             const pcm = this.startBuffer.toPcm()
-            await this._sendChunk(filename, this.chunkIndex++,
-                new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength))
+            const start = Math.max(0, pcm.length - Math.floor(this.startBuffer.maxTimeSeconds * sampleRate))
+            if (start < pcm.length) {
+                await this._sendChunk(filename, this.chunkIndex++,
+                    new Uint8Array(pcm.buffer, pcm.byteOffset + start * pcm.BYTES_PER_ELEMENT,
+                        (pcm.length - start) * pcm.BYTES_PER_ELEMENT))
+            }
             this.startBuffer.clear()
         }
 

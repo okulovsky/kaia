@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { OpenWakeWordDetector } from '../frontend/scripts/open-wake-word-detector.js'
-import { SilenceControllingWakeWordDetector } from '../frontend/scripts/kaia-frontend.js'
+import { SilenceControllingWakeWordDetector, Automaton, StatefulRecorder } from '../frontend/scripts/kaia-frontend.js'
 
 class FakeWorker {
     static latest
@@ -69,6 +69,35 @@ test('passes a selected resource model and computer keyword to the worker', asyn
     assert.equal(detector.detect(frame(4)), false)
     assert.equal(events.length, 1)
     assert.equal(events[0].payload.word, 'computer')
+})
+
+test('wake word starts recording immediately, preserving previous frames and short pauses', async () => {
+    const events = []
+    const actions = []
+    const dispatcher = { push: event => events.push(event), subscribe () {} }
+    const recorder = {
+        observe: data => actions.push(['observe', data.micTimestamp]),
+        write: async data => actions.push(['write', data.micTimestamp]),
+        commit: async () => actions.push(['commit']),
+    }
+    const stateful = new StatefulRecorder({ recorder, dispatcher })
+    let activated = false
+    const automaton = new Automaton({
+        dispatcher, statefulRecorder: stateful, continuousCommandMinSeconds: 1.5,
+        silenceDetector: { detect: () => 'Silence' },
+        wakeWordDetector: { detect: () => activated },
+    })
+    await automaton.process({ micTimestamp: 0 })
+    activated = true
+    await automaton.process({ micTimestamp: 32 })
+    assert.deepEqual(actions, [['observe', 0], ['write', 32]])
+    assert.equal(events.find(event => event.payload.sound_name === 'open')?.payload.sound_name, 'open')
+    await automaton.process({ micTimestamp: 512 })
+    assert.equal(stateful.state, 'Record')
+    await automaton.process({ micTimestamp: 1056 })
+    assert.equal(stateful.state, 'Record')
+    await automaton.process({ micTimestamp: 1536 })
+    assert.ok(actions.some(action => action[0] === 'commit'))
 })
 
 test('a pause discards partial audio and stale in-flight detections', async () => {
