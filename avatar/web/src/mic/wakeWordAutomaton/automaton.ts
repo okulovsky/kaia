@@ -6,6 +6,8 @@ import type { IWakeWordDetector } from './iWakeWordDetector.js'
 import { StatefulRecorder, RecorderState } from './statefulRecorder.js'
 import { SystemSoundSlot } from './systemSoundSlot.js'
 
+const MAX_COMMAND_DURATION_MS = 15_000
+
 enum StandbyPhase {
     WaitingForWakeWord,
     WaitingForSilence,
@@ -19,6 +21,8 @@ export class Automaton {
     private lastOpeningWakeWordAt: number | null = null
     private openMicRequested = false
     private currentMicTime = 0
+    private recordingStartedAt: number | null = null
+    private continuousCommandMinSeconds?: number
     private silenceDetector: SilenceDetector
     private wakeWordDetector: IWakeWordDetector | null
     private statefulRecorder: StatefulRecorder
@@ -32,6 +36,7 @@ export class Automaton {
         wakeWordDetector,
         statefulRecorder,
         dispatcher,
+        continuousCommandMinSeconds,
         maxSilenceInOpenTillError = 5,
         maxNonSilenceAfterWakeWordTillReset = 1,
     }: {
@@ -39,6 +44,7 @@ export class Automaton {
         wakeWordDetector: IWakeWordDetector | null,
         statefulRecorder: StatefulRecorder,
         dispatcher: Dispatcher,
+        continuousCommandMinSeconds?: number,
         maxSilenceInOpenTillError?: number,
         maxNonSilenceAfterWakeWordTillReset?: number,
     }) {
@@ -46,6 +52,7 @@ export class Automaton {
         this.wakeWordDetector = wakeWordDetector
         this.statefulRecorder = statefulRecorder
         this.dispatcher = dispatcher
+        this.continuousCommandMinSeconds = continuousCommandMinSeconds
         this.maxSilenceInOpenTillError = maxSilenceInOpenTillError
         this.maxNonSilenceAfterWakeWordTillReset = maxNonSilenceAfterWakeWordTillReset
         this.openSlot = new SystemSoundSlot({ soundName: 'open', dispatcher })
@@ -64,7 +71,7 @@ export class Automaton {
         if (nextState !== null) {
             this.statefulRecorder.setState(nextState)
         }
-        await this.statefulRecorder.process(micData)
+        await this.statefulRecorder.process(micData, this.continuousCommandMinSeconds !== undefined)
     }
 
     // The wake word is only consulted in Standby/WaitingForWakeWord, so feeding the detector
@@ -88,12 +95,20 @@ export class Automaton {
                     return RecorderState.Standby
                 }
                 return null
-            case RecorderState.Record:
-                if (presence === VoicePresence.Silence) {
+            case RecorderState.Record: {
+                const elapsedMs = this.recordingStartedAt === null ? null : this.currentMicTime - this.recordingStartedAt
+                const isSilent = presence === VoicePresence.Silence
+                const shouldCommit = elapsedMs === null
+                    ? isSilent
+                    : elapsedMs >= MAX_COMMAND_DURATION_MS ||
+                      (elapsedMs >= (this.continuousCommandMinSeconds ?? 0) * 1000 && isSilent)
+                if (shouldCommit) {
+                    this.recordingStartedAt = null
                     this.dispatcher.push(new Message('SystemSoundCommand', new Envelop(), { sound_name: 'close' }))
                     return RecorderState.Commit
                 }
                 return null
+            }
             case RecorderState.Commit:
             case RecorderState.Cancel:
                 return null
@@ -105,6 +120,11 @@ export class Automaton {
             case StandbyPhase.WaitingForWakeWord:
                 if (wakeWord || this.openMicRequested) {
                     this.openMicRequested = false
+                    if (this.continuousCommandMinSeconds !== undefined) {
+                        this.recordingStartedAt = this.currentMicTime
+                        this.dispatcher.push(new Message('SystemSoundCommand', new Envelop(), { sound_name: 'open' }))
+                        return RecorderState.Record
+                    }
                     this.lastOpeningWakeWordAt = this.currentMicTime
                     this.standbyPhase = StandbyPhase.WaitingForSilence
                 }
