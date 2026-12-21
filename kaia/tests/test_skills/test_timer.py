@@ -84,6 +84,26 @@ class TestDate(TestCase):
             .validate()
         )
 
+    def test_cancel_missing_timer_keeps_both_timers(self):
+        first = timedelta(minutes=5)
+        second = timedelta(minutes=6)
+        (
+            S(TestTimeFactory())
+            .send(TimerIntents.set_the_timer.utter(duration=first))
+            .check(TimerReplies.timer_is_set.utter(duration=first))
+            .send(TimerIntents.set_the_timer.utter(duration=second))
+            .check(TimerReplies.timer_is_set.utter(index=2, duration=second))
+            .send(TimerIntents.cancel_the_timer.utter(index=8))
+            .check(TimerReplies.no_such_timer.utter(index=8))
+            .send(TimerIntents.how_much_timers.utter())
+            .check(
+                TimerReplies.you_have(amount=2)
+                + TimerReplies.timer_description(index=1, duration=first)
+                + TimerReplies.timer_description(index=2, duration=second)
+            )
+            .validate()
+        )
+
     def test_several_timers(self):
         dtf = TestTimeFactory()
         (
