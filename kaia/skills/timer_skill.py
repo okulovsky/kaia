@@ -133,6 +133,7 @@ class TimerSkill(SingleLineKaiaSkill):
         index = input.value['index'] - 1
         if index<0 or index>=len(self.timers):
             yield TimerReplies.no_such_timer.utter(index=index+1)
+            return
 
         del self.timers[index]
         yield TimerReplies.timer_is_cancelled.utter(index=index+1)
