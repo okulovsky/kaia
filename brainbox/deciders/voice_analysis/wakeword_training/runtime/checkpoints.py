@@ -3,10 +3,18 @@
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from .io import sha256, write_json
 from .state import save_state
+
+
+def checkpoint_rank(metrics, limit):
+    """Higher is better. Keep the earliest checkpoint on exact ties."""
+    rate = metrics["window_fp_per_hour"]
+    recall = metrics["recall"]
+    if rate <= limit:
+        return (1, recall, -rate)
+    return (0, -rate, recall)
 
 
 def candidate_gate(events):
@@ -49,9 +57,14 @@ def choose_candidates(candidates):
     )
 
 
-def select_state(root, candidates):
+def select_state(root, candidates, *, optuna_trial=False):
+    import torch
+
     root = Path(root)
-    chosen, reason, percentiles = choose_candidates(candidates)
+    if optuna_trial:
+        chosen, reason, percentiles = candidates, None, {}
+    else:
+        chosen, reason, percentiles = choose_candidates(candidates)
     sources = chosen or [{"path": "last-trained.pt"}]
     result = None
     for candidate in sources:
@@ -67,12 +80,12 @@ def select_state(root, candidates):
                 result[k].add_(v / len(sources))
     save_state(root / "final-state.pt", result)
     selection = {
-        "policy_version": "percentiles-v1",
+        "policy_version": "optuna-v1" if optuna_trial else "percentiles-v1",
         "candidate_ids": [x["checkpoint_id"] for x in candidates],
         "selected_ids": [x["checkpoint_id"] for x in chosen],
         "percentile_values": percentiles,
         "fallback_reason": reason,
-        "tie_break": "window_rate,recall,earliest_event",
+        "tie_break": "recall,window_rate,earliest_event" if optuna_trial else "window_rate,recall,earliest_event",
         "final_state_path": "final-state.pt",
         "final_state_sha256": sha256(root / "final-state.pt"),
     }

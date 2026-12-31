@@ -9,15 +9,15 @@ import numpy as np
 import torch
 
 from .batches import row_batches, sample_batch, window_batches
-from .checkpoints import candidate_gate
+from .checkpoints import candidate_gate, checkpoint_rank
 from .io import sha256, write_json
 from .metrics import positive_count, valid_scores
 from .state import append_event, save_state
 
 
-def learning_rate(step, steps, base):
-    warmup = max(1, steps // 5)
-    hold = steps // 3
+def learning_rate(step, steps, base, warmup_fraction=0.2, hold_fraction=1 / 3):
+    warmup = max(1, int(steps * warmup_fraction))
+    hold = int(steps * hold_fraction)
     if step < warmup:
         return base * (step + 1) / warmup
     if step < warmup + hold:
@@ -127,7 +127,9 @@ def train(model, arrays, snapshot, settings, root, device):
         ),
         1,
     ):
-        optimizer = torch.optim.Adam(model.parameters(), lr=base_lr)
+        optimizer = torch.optim.Adam(
+            model.parameters(), lr=base_lr, weight_decay=settings.weight_decay
+        )
         scheduled = validation_steps(steps, start, settings.validations_per_stage)
         accumulated = []
         skipped = 0
@@ -179,7 +181,9 @@ def train(model, arrays, snapshot, settings, root, device):
 
         for step in range(steps):
             iterations += 1
-            lr = learning_rate(step, steps, base_lr)
+            lr = learning_rate(
+                step, steps, base_lr, settings.warmup_fraction, settings.hold_fraction
+            )
             weight = 1 + (maximum - 1) * step / max(1, steps - 1)
             for group in optimizer.param_groups:
                 group["lr"] = lr
@@ -211,9 +215,18 @@ def train(model, arrays, snapshot, settings, root, device):
                 measured = measure(model, arrays, snapshot, settings, device)
                 validations.append(measured)
                 candidate = None
-                if candidate_gate(validations):
+                if settings.optuna_trial:
+                    limit = settings.target_window_fp_per_hour
+                    improved = not candidates or checkpoint_rank(
+                        measured, limit
+                    ) > checkpoint_rank(candidates[0], limit)
+                else:
+                    improved = candidate_gate(validations)
+                if improved:
                     cid = f"validation-{len(validations):04d}"
-                    path = f"checkpoints/{cid}.pt"
+                    path = (
+                        "checkpoints/best.pt" if settings.optuna_trial else f"checkpoints/{cid}.pt"
+                    )
                     save_state(
                         root / path,
                         {
@@ -231,6 +244,8 @@ def train(model, arrays, snapshot, settings, root, device):
                         optimizer_update=updates,
                         **measured,
                     )
+                    if settings.optuna_trial:
+                        candidates.clear()
                     candidates.append(candidate)
                     write_json(root / "checkpoints/index.json", candidates)
                 event(
@@ -258,12 +273,21 @@ def train(model, arrays, snapshot, settings, root, device):
             retained_examples=retained,
             next_negative_weight_max=maximum,
         )
+        if stage == 2 and settings.prune_below_recall is not None:
+            best = candidates[0]
+            if (
+                best["window_fp_per_hour"] <= settings.target_window_fp_per_hour
+                and best["recall"] < settings.prune_below_recall
+            ):
+                event("pruned", stage, steps, recall=best["recall"])
+                break
     if not updates:
         raise ValueError("zero optimizer updates; training is not complete")
-    save_state(
-        root / "last-trained.pt",
-        {k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
-    )
+    if not settings.optuna_trial:
+        save_state(
+            root / "last-trained.pt",
+            {k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
+        )
     write_json(root / "checkpoints/index.json", candidates)
     return {
         "optimizer_updates": updates,

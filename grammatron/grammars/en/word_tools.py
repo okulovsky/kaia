@@ -1,5 +1,4 @@
 import inflect
-import lemminflect
 from ..common import WordProcessor
 
 class EnglishWordTools:
@@ -7,6 +6,9 @@ class EnglishWordTools:
 
     @staticmethod
     def get_noun_vocabulary_form(word: str) -> str|None:
+        # Lemminflect probes optional ML runtimes on import.
+        import lemminflect
+
         lemmas = lemminflect.getAllLemmas(word)
         if 'NOUN' not in lemmas:
             return None

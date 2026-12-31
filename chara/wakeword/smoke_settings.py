@@ -26,6 +26,7 @@ class SmokeDatasetPreparationSettings(DatasetPreparationSettings):
 
 @dataclass
 class SmokeTrainingSettings(TrainingSettings):
+    optuna_timeout_hours: float = 0.0
     mode: str = "smoke"  # Label for a short verification run.
     stage_steps: list[int] = field(default_factory=lambda: [8, 4, 4])  # Steps in each of the three stages.
     batch_counts: dict[str, int] = field(default_factory=lambda: {

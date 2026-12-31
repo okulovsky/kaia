@@ -83,7 +83,7 @@ class ServerNativeTests(unittest.TestCase):
                 train_dataset,
             )
 
-            settings = TrainingSettings(stage_steps=[1, 1, 1])
+            settings = TrainingSettings(stage_steps=[1, 1, 1], optuna_timeout_hours=0)
             pipeline = TrainingPipeline(portable, settings, expected, host)
             pipeline._validate_source()
             pipeline._prepare_request()

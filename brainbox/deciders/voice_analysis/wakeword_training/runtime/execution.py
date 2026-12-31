@@ -241,7 +241,7 @@ class TrainingPipeline:
         torch.manual_seed(self.settings.seed)
         if self.device == "cuda":
             torch.cuda.manual_seed_all(self.settings.seed)
-        self.model = WakewordModel()
+        self.model = WakewordModel(self.settings.layer_dim, self.settings.dropout)
 
     def _train_and_select(self):
         from .checkpoints import select_state
@@ -262,7 +262,7 @@ class TrainingPipeline:
             training,
             lambda: [
                 self.root / "history.jsonl",
-                self.root / "last-trained.pt",
+                *([] if self.settings.optuna_trial else [self.root / "last-trained.pt"]),
                 self.root / "checkpoints/index.json",
                 *sorted((self.root / "checkpoints").glob("*.pt")),
             ],
@@ -271,7 +271,8 @@ class TrainingPipeline:
             "selecting",
             lambda: (
                 select_state(
-                    self.root, read_json(self.root / "checkpoints/index.json")
+                    self.root, read_json(self.root / "checkpoints/index.json"),
+                    optuna_trial=self.settings.optuna_trial,
                 ),
                 None,
             )[1],

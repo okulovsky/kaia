@@ -86,6 +86,7 @@ class GenerationSettings:
 
 @dataclass
 class TrainingSettings:
+    optuna_timeout_hours: float = 24.0  # Total search budget in hours. Zero disables tuning.
     mode: str = "production"  # Run label; stage_steps controls training duration.
     seed: int = 42  # Random seed for training.
     device: str = "auto"  # cpu, cuda or auto; resolved inside the worker.

@@ -36,6 +36,14 @@ class TrainingSettings:
     recipe_version: str = "notebook-28-v1"
     selection_version: str = "percentiles-v1"
     background_version: str = "segmented-windows-v1"
+    optuna_timeout_hours: float = 24.0
+    optuna_trial: bool = False
+    prune_below_recall: float | None = None
+    layer_dim: int = 128
+    dropout: float = 0.0
+    weight_decay: float = 0.0
+    warmup_fraction: float = 0.2
+    hold_fraction: float = 1 / 3
 
     @classmethod
     def read(cls, path):
@@ -58,6 +66,24 @@ class TrainingSettings:
         def finite(x):
             return type(x) in (int, float) and math.isfinite(x)
 
+        if not finite(self.optuna_timeout_hours) or self.optuna_timeout_hours < 0:
+            raise ValueError("optuna_timeout_hours must be finite and nonnegative")
+        if type(self.optuna_trial) is not bool:
+            raise ValueError("optuna_trial must be a boolean")
+        if self.prune_below_recall is not None and (
+            not self.optuna_trial or not finite(self.prune_below_recall)
+            or not 0 <= self.prune_below_recall <= 1
+        ):
+            raise ValueError("invalid trial pruning threshold")
+        if not integer(self.layer_dim) or self.layer_dim > 512:
+            raise ValueError("layer_dim must be between 1 and 512")
+        if not finite(self.dropout) or not 0 <= self.dropout < 1:
+            raise ValueError("dropout must be in [0, 1)")
+        if not finite(self.weight_decay) or self.weight_decay < 0:
+            raise ValueError("weight_decay must be finite and nonnegative")
+        fractions = (self.warmup_fraction, self.hold_fraction)
+        if not all(finite(v) and 0 <= v < 1 for v in fractions) or sum(fractions) >= 1:
+            raise ValueError("invalid learning rate schedule fractions")
         if self.schema_version != 1 or type(self.schema_version) is not int:
             raise ValueError("unsupported training schema_version")
         if self.device not in ("cpu", "auto", "cuda") or self.mode not in (

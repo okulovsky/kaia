@@ -212,6 +212,26 @@ def write_report(root):
         body += f"<h1>Wakeword: {escaped(settings['model_name'])}</h1><p>{escaped(settings['mode'])} · {escaped(state['run_id'])}</p>"
         body += "<style>.metric-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1em}.metric-card{padding:1.2em;border:2px solid #2457a7;border-radius:8px;background:#f3f7ff}.metric-card h3{margin:0;font-size:1.2em}.metric-value{margin:.3em 0;font-size:2.4em;font-weight:700}.metric-note{margin:0;font-size:.9em}</style>"
         body += key_metrics_section(metrics, ru)
+        if settings.get("optuna_trial"):
+            body += table({
+                "Optuna": tr("Pruned after stage 2", "Остановлено после второго этапа")
+                if any(e["type"] == "pruned" for e in events)
+                else tr("Completed", "Завершено"),
+                "Layer dimension": settings["layer_dim"],
+                "Dropout": settings["dropout"],
+                "Weight decay": settings["weight_decay"],
+                "Batch counts": settings["batch_counts"],
+                "Max negative weight": settings["max_negative_weight"],
+                "Accumulation examples": settings["accumulation_examples"],
+                "Warmup fraction": settings["warmup_fraction"],
+                "Hold fraction": settings["hold_fraction"],
+            })
+            for threshold, values in metrics.get("threshold_metrics", {}).items():
+                body += table({
+                    "Threshold": threshold,
+                    "Recall": values["supervised"]["recall"],
+                    "False-positive windows/hour": values["background"]["threshold_windows_per_feature_hour"],
+                })
         body += (
             '<section id="validation_metrics"><h2>'
             + tr("Final model validation metrics", "Метрики валидации итоговой модели")

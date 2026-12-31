@@ -55,6 +55,18 @@ def train_wakeword(
     Chara.start(plan.output.parent / "readiness" / uuid4().hex)
     Chara.call(check_readiness, "readiness")("training")
     archive, inputs = _prepare_training_features(plan, model_name, feature_batch_size)
+    if plan.parameters["optuna_timeout_hours"]:
+        from brainbox.deciders.voice_analysis.wakeword_training.runtime.settings import (
+            TrainingSettings as PipelineSettings,
+        )
+        from .client import train_dataset
+
+        return train_dataset(
+            portable_folder(archive),
+            PipelineSettings(**plan.parameters),
+            inputs["expected_dataset"],
+            plan.output,
+        )
 
     def run_pipeline():
         task = _training_task(training_id, archive, inputs)

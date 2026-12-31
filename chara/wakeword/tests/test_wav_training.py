@@ -135,6 +135,7 @@ class PreparedTrainingTests(unittest.TestCase):
                             ["computer"],
                             source,
                             TrainingSettings(
+                                optuna_timeout_hours=0,
                                 minimum_positive_train=1,
                                 minimum_positive_validation=1,
                                 stage_learning_rates=[rate, 1e-5, 1e-6],

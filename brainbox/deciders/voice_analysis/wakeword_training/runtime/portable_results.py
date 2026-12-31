@@ -21,10 +21,17 @@ PRIMARY = (
 )
 
 
+def result_names(model_name, optuna_trial=False):
+    names = [*PRIMARY, model_name + ".onnx"]
+    if optuna_trial:
+        names.append("final-state.pt")
+    return names
+
+
 def package_result(root, training_id, request_fingerprint):
     root = Path(root)
     config = read_json(root / "config.json")
-    names = [*PRIMARY, config["model_name"] + ".onnx"]
+    names = result_names(config["model_name"], config.get("optuna_trial", False))
     hashes = {name: sha256(root / name) for name in names}
     manifest = {
         "schema_version": 1,
@@ -53,6 +60,7 @@ def package_result(root, training_id, request_fingerprint):
         "archive_sha256": sha256(archive),
         "archive_size": archive.stat().st_size,
         "model_sha256": hashes[config["model_name"] + ".onnx"],
+        **({"optuna_trial": True} if config.get("optuna_trial") else {}),
     }
 
 
@@ -67,9 +75,13 @@ def verify_result(root, reference=None, allow_missing_reports=False):
     ):
         raise ValueError("result identity mismatch")
     config = read_json(root / "config.json")
-    expected_names = {*PRIMARY, config["model_name"] + ".onnx"}
+    expected_names = set(result_names(config["model_name"], config.get("optuna_trial", False)))
     if set(m["hashes"]) != expected_names:
         raise ValueError("result artifact allowlist mismatch")
+    if config.get("optuna_trial"):
+        selection = read_json(root / "checkpoint-selection.json")
+        if selection["final_state_sha256"] != m["hashes"]["final-state.pt"]:
+            raise ValueError("selected checkpoint checksum mismatch")
     if reference and m["execution_fingerprint"] != reference["execution_fingerprint"]:
         raise ValueError("execution identity mismatch")
     hashes = dict(m["hashes"])

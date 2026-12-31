@@ -23,6 +23,7 @@ dependencies = [
     "kaia-avatar",
     "flask",
     "loguru",
+    "optuna==4.5.0",
     "matplotlib",
     "ipywidgets",
     "gradio",

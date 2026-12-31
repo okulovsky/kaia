@@ -34,6 +34,25 @@ class TrainingPipeline:
         from chara import Chara
 
         self._validate_source()
+        if self.settings.optuna_timeout_hours:
+            from .tuning import run_search
+
+            return run_search(self)
+        return self._run_single()
+
+    def run_trial(self, folder, settings):
+        folder.mkdir(parents=True, exist_ok=True)
+        trial = TrainingPipeline(
+            self.dataset, settings, self.requirements, folder, self.remote_dataset
+        )
+        trial.manifest = self.manifest
+        if self.remote_dataset is None:
+            trial.archive = self.archive
+        return trial._run_single()
+
+    def _run_single(self):
+        from chara import Chara
+
         cached = self._prepare_request()
         if cached:
             return cached
@@ -148,7 +167,9 @@ class TrainingPipeline:
             )
             if status.get("reference"):
                 return status["reference"]
-            if not status.get("training_complete"):
+            if not status.get("training_complete") and self.settings.optuna_trial:
+                self.request["training_id"] = uuid4().hex
+            elif not status.get("training_complete"):
                 raise RuntimeError(
                     "partial or failed training requires a new output: "
                     + str(previous.error)
@@ -238,6 +259,8 @@ def train_dataset(dataset, settings, expected_dataset, output, *, remote_dataset
     with run_lock(output):
         # Use a nested Chara directory, so state/identity survive incomplete phase cleanup.
         pipeline = TrainingPipeline(dataset, settings, expected_dataset, output, remote_dataset=remote_dataset)
+        if settings.optuna_timeout_hours:
+            return pipeline()
         pipeline._validate_source()
         cached = pipeline._prepare_request()
         if cached:

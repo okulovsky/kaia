@@ -128,6 +128,18 @@ def evaluate(model_path, arrays, snapshot, settings, root):
             bg["evaluated_frames"],
             bg["frame_step_seconds"],
         )
+        if settings.optuna_trial:
+            result["threshold_metrics"] = {
+                str(threshold): calculate_metrics(
+                    loaded["positive_validation"],
+                    loaded["negative_validation"],
+                    loaded["background_validation"],
+                    threshold,
+                    bg["evaluated_frames"],
+                    bg["frame_step_seconds"],
+                )
+                for threshold in (0.6, 0.7)
+            }
     finally:
         for value in loaded.values():
             value._mmap.close()

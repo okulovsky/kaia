@@ -5,16 +5,18 @@ from torch import nn
 
 
 class WakewordModel(nn.Module):
-    def __init__(self):
+    def __init__(self, layer_dim=128, dropout=0.0):
         super().__init__()
         self.flatten = nn.Flatten()
-        self.layer1 = nn.Linear(16 * 96, 128)
-        self.layernorm1 = nn.LayerNorm(128)
+        self.layer1 = nn.Linear(16 * 96, layer_dim)
+        self.layernorm1 = nn.LayerNorm(layer_dim)
         self.relu1 = nn.ReLU()
-        self.layer2 = nn.Linear(128, 1)
+        self.dropout = nn.Dropout(dropout)
+        self.layer2 = nn.Linear(layer_dim, 1)
 
     def forward(self, x):
-        return self.layer2(self.relu1(self.layernorm1(self.layer1(self.flatten(x)))))
+        hidden = self.relu1(self.layernorm1(self.layer1(self.flatten(x))))
+        return self.layer2(self.dropout(hidden))
 
 
 class ProbabilityModel(nn.Module):

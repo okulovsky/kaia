@@ -8,7 +8,7 @@ from brainbox.deciders.voice_analysis.wakeword_training.runtime.archives import 
 )
 from brainbox.deciders.voice_analysis.wakeword_training.runtime.io import sha256
 from brainbox.deciders.voice_analysis.wakeword_training.runtime.portable_results import (
-    PRIMARY,
+    result_names,
     verify_result,
 )
 
@@ -45,7 +45,7 @@ def unpack_result(archive, root, reference, model_name):
         extracted = extract_archive(
             archive,
             Path(folder) / "result",
-            {*PRIMARY, model_name + ".onnx", "result-manifest.json"},
+            {*result_names(model_name, reference.get("optuna_trial", False)), "result-manifest.json"},
         )
         verify_result(extracted, reference)
         for path in extracted.rglob("*"):
