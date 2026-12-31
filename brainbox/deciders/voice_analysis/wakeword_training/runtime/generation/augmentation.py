@@ -8,13 +8,19 @@ from foundation_kaia.marshalling import FileLikeHandler
 
 from ..archives import BUDGET, extract_archive, write_archive
 from ..io import write_json
+from .clip_augmentation import MAX_BACKGROUND_SNR_DB, MIN_BACKGROUND_SNR_DB, augment_clips
 from .resources import ResourceInstaller, default_specs
 
 _RNG_LOCK = threading.Lock()
+_RECIPE = "openwakeword-augment-wav-v2"
 
 
 def describe_resources(root):
-    return ResourceInstaller(Path(root)).load(default_specs())
+    return dict(
+        ResourceInstaller(Path(root)).load(default_specs()),
+        augmentation_recipe=_RECIPE,
+        background_snr_db=[MIN_BACKGROUND_SNR_DB, MAX_BACKGROUND_SNR_DB],
+    )
 
 
 def augment(root, parameters, samples, audio):
@@ -38,7 +44,7 @@ def augment(root, parameters, samples, audio):
         report = {
             "sample_ids": [s["sample_id"] for s in samples],
             "resources": manifest,
-            "recipe": "openwakeword-augment-wav-v1",
+            "recipe": _RECIPE,
             "parameters": parameters,
         }
         write_json(folder / "augmentation.json", report)
@@ -79,7 +85,6 @@ def _compute(source, destination, samples, parameters, resources):
     import numpy as np
     import soundfile as sf
     import torch
-    from openwakeword.data import augment_clips
 
     seed = parameters["seed"]
     batch_size = parameters["augmentation_batch_size"]

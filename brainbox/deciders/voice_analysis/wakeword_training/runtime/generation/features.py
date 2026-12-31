@@ -8,8 +8,7 @@ import soundfile as sf
 
 
 def compute(input_folder, output_folder, manifest, settings, resources):
-    from openwakeword.data import augment_clips
-
+    from .clip_augmentation import augment_clips
     from .embedding import compute_features_from_generator
 
     random.seed(settings["seed"])
