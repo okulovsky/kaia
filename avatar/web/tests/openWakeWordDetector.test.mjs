@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { OpenWakeWordDetector } from '../frontend/scripts/open-wake-word-detector.js'
-import { SilenceControllingWakeWordDetector, Automaton, StatefulRecorder } from '../frontend/scripts/kaia-frontend.js'
+import { SilenceControllingWakeWordDetector, Automaton, ContinuousCommandAutomaton, StatefulRecorder } from '../frontend/scripts/kaia-frontend.js'
 
 class FakeWorker {
     static latest
@@ -71,19 +71,36 @@ test('passes a selected resource model and computer keyword to the worker', asyn
     assert.equal(events[0].payload.word, 'computer')
 })
 
+test('legacy automaton resets when speech continues after the wake word', async () => {
+    const events = []
+    const dispatcher = { push: event => events.push(event), subscribe () {} }
+    const statefulRecorder = new StatefulRecorder({ recorder: {}, dispatcher })
+    const automaton = new Automaton({
+        dispatcher, statefulRecorder,
+        silenceDetector: { detect: data => data.micTimestamp > 1001 ? 'Silence' : 'Sound' },
+        wakeWordDetector: { detect: data => data.micTimestamp === 0 },
+    })
+    for (const micTimestamp of [0, 500, 1001, 1200]) {
+        await automaton.process({ micTimestamp })
+    }
+    assert.equal(statefulRecorder.state, 'Standby')
+    assert.ok(!events.some(event => event.payload.sound_name === 'open'))
+})
+
 test('wake word starts recording immediately, preserving previous frames and short pauses', async () => {
     const events = []
     const actions = []
     const dispatcher = { push: event => events.push(event), subscribe () {} }
     const recorder = {
+        standbyBufferSeconds: 0.17,
         observe: data => actions.push(['observe', data.micTimestamp]),
         write: async data => actions.push(['write', data.micTimestamp]),
         commit: async () => actions.push(['commit']),
     }
     const stateful = new StatefulRecorder({ recorder, dispatcher })
     let activated = false
-    const automaton = new Automaton({
-        dispatcher, statefulRecorder: stateful, continuousCommandMinSeconds: 1.5,
+    const automaton = new ContinuousCommandAutomaton({
+        dispatcher, statefulRecorder: stateful,
         silenceDetector: { detect: () => 'Silence' },
         wakeWordDetector: { detect: () => activated },
     })
