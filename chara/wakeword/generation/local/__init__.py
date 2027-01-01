@@ -1,1 +1,1 @@
-"""Host-side data preparation; no BrainBox worker imports."""
+"""Compatibility imports for computations now owned by WakewordTraining."""

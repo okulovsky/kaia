@@ -1,3 +1,4 @@
+import { Recorder } from './recorder.js'
 import { Dispatcher } from '../../core/dispatcher.js'
 import { Message, Envelop } from '../../core/message.js'
 import { MicData } from '../input/micData.js'
@@ -13,6 +14,34 @@ enum StandbyPhase {
 }
 
 export class Automaton {
+    private static readonly START_BUFFER_SECONDS = 1.0
+    private static readonly SILENCE_WINDOW_SECONDS = 1.0
+
+    static create({ wakeWordDetector, dispatcher, baseUrl }: {
+        wakeWordDetector: IWakeWordDetector | null,
+        dispatcher: Dispatcher,
+        baseUrl: string,
+    }) {
+        const recorder = new Recorder({
+            startBufferLength: this.START_BUFFER_SECONDS,
+            dispatcher,
+            baseUrl,
+        })
+        const silenceDetector = new SilenceDetector({
+            decisionWindowSeconds: this.SILENCE_WINDOW_SECONDS,
+            timeBetweenReportsInSeconds: 0.5,
+            reportingWindowSeconds: 0.1,
+            silenceLevel: 0.01,
+            dispatcher,
+        })
+        return new Automaton({
+            wakeWordDetector,
+            dispatcher,
+            silenceDetector,
+            statefulRecorder: new StatefulRecorder({ recorder, dispatcher }),
+        })
+    }
+
     private standbyPhase = StandbyPhase.WaitingForWakeWord
     private openSlot: SystemSoundSlot
     private openedAt: number | null = null
@@ -68,7 +97,7 @@ export class Automaton {
     }
 
     // The wake word is only consulted in Standby/WaitingForWakeWord, so feeding the detector
-    // outside that phase burns work on a result that is discarded â€” and hands the command
+    // outside that phase burns work on a result that is discarded — and hands the command
     // itself to anything recording what the detector hears.
     private _isListeningForWakeWord(): boolean {
         return this.statefulRecorder.state === RecorderState.Standby

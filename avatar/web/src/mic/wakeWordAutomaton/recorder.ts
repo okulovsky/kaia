@@ -31,6 +31,7 @@ function buildWavHeader(sampleRate: number): Uint8Array {
 }
 
 export class Recorder {
+    readonly standbyBufferSeconds: number
     private startBuffer: SoundBuffer
     private normalBuffer: SoundBuffer
     private filename: string | null = null
@@ -44,6 +45,7 @@ export class Recorder {
 
     constructor({
         startBufferLength,
+        standbyBufferSeconds = 0,
         normalBufferLength = 0.3,
         dispatcher,
         baseUrl,
@@ -51,12 +53,14 @@ export class Recorder {
         emitEvents = true,
     }: {
         startBufferLength: number,
+        standbyBufferSeconds?: number,
         normalBufferLength?: number,
         dispatcher: Dispatcher,
         baseUrl: string,
         filenamePrefix?: string,
         emitEvents?: boolean,
     }) {
+        this.standbyBufferSeconds = standbyBufferSeconds
         this.dispatcher = dispatcher
         this.baseUrl = baseUrl.replace(/\/+$/, '')
         this.filenamePrefix = filenamePrefix
@@ -111,8 +115,14 @@ export class Recorder {
         // Flush pre-roll — awaited for the same reason
         if (!this.startBuffer.isEmpty) {
             const pcm = this.startBuffer.toPcm()
-            await this._sendChunk(filename, this.chunkIndex++,
-                new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength))
+            const start = this.standbyBufferSeconds > 0
+                ? Math.max(0, pcm.length - Math.floor(this.standbyBufferSeconds * sampleRate))
+                : 0
+            if (start < pcm.length) {
+                await this._sendChunk(filename, this.chunkIndex++,
+                    new Uint8Array(pcm.buffer, pcm.byteOffset + start * pcm.BYTES_PER_ELEMENT,
+                        (pcm.length - start) * pcm.BYTES_PER_ELEMENT))
+            }
             this.startBuffer.clear()
         }
 

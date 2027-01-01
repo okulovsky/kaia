@@ -45,7 +45,7 @@
     const v = Math.random().toString(36).slice(2);
     document.querySelector('link[rel="stylesheet"]').href = `/web/static/index.css?v=${v}`;
     const { AvatarClient, Dispatcher, ChatCommandHandler, ImageCommandHandler, ButtonGridCommandHandler, MusicPlayerCommandHandler,
-            Microphone, MicController, Recorder, StatefulRecorder, SilenceDetector, Automaton, AudioController,
+            Microphone, MicController, Automaton, ContinuousCommandAutomaton, AudioController,
             Message, Envelop, DebugViewController, MicDebugView, ReloadDebugView, LoadingScreen,
             SilenceControllingWakeWordDetector, SoundUploadingWakeWordDetector,
             Webcam, WebcamProcessor, AppHandler } = await import(`/frontend/scripts/kaia-frontend.js?v=${v}`);
@@ -79,9 +79,6 @@
     const audioController = new AudioController({ dispatcher, baseUrl: window.location.origin });
 
     const input    = new Microphone();
-    const recorder = new Recorder({ startBufferLength: 1.0, normalBufferLength: 0.3, dispatcher, baseUrl: window.location.origin });
-    const stateful = new StatefulRecorder({ recorder, dispatcher });
-    const silence  = new SilenceDetector({ timeBetweenReportsInSeconds: 0.5, decisionWindowSeconds: 1.0, reportingWindowSeconds: 0.1, silenceLevel: 0.01, dispatcher });
     //const inner     = new KaldiWakeWordDetector({ sampleRateOfTheModel: 16000, words: ['computer'], modelUrl: `/frontend/models/vosk-model-small-en-us-0.15.zip?v=${v}`, dispatcher });
     const inner    = useOpenWakeWord
       ? new OpenWakeWordDetector({ dispatcher, keyword: wakeWordModel.keyword,
@@ -94,7 +91,8 @@
     // Preserve the existing external silence gate for Alexa and Porcupine.
     const wake     = wakeWordModel.modelUrl ? heard
       : new SilenceControllingWakeWordDetector({ detector: heard, dispatcher });
-    const automaton   = new Automaton({ silenceDetector: silence, wakeWordDetector: wake, statefulRecorder: stateful, dispatcher });
+    const WakeWordAutomaton = ContinuousCommandAutomaton; // Use Automaton to wait for silence.
+    const automaton = WakeWordAutomaton.create({ wakeWordDetector: wake, dispatcher, baseUrl: window.location.origin });
     const controller  = new MicController(input, m => automaton.process(m));
 
     const webcam = new Webcam();

@@ -1,0 +1,49 @@
+﻿<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Архитектура генерации wake word</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5fa;color:#17233a;font:14px system-ui,sans-serif}header{padding:18px 28px;background:white;border-bottom:1px solid #dce3ec}h1{font-size:21px;margin:0 0 8px}.legend{display:flex;gap:15px;flex-wrap:wrap;font-size:12px}.dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}.green{background:#d8f1df;border-color:#70ad81!important}.purple{background:#ebdff9;border-color:#a98bc6!important}.blue{background:#dcecff;border-color:#80a8d6!important}.white{background:white;border-color:#b9c5d5!important}.board{position:relative;width:1600px;height:890px;margin:20px auto;background:#fafcff;border:1px solid #dce3ec;border-radius:14px;overflow:hidden}.lane{position:absolute;left:0;width:100%;border-bottom:1px dashed #cbd6e3}.lane.host{top:0;height:445px;background:#eff9f2}.lane.brain{top:445px;height:445px;background:#f5f0fb}.lane-label{position:absolute;left:16px;top:10px;font-weight:700;color:#69778b}.node{position:absolute;width:175px;border:1px solid;border-radius:10px;padding:10px 12px;box-shadow:0 3px 10px #25385812;z-index:2;font-size:12px}.node strong{display:block;font-size:14px;margin-bottom:3px}.node small{font-size:11px;color:#536176}.data{position:absolute;z-index:3;font:10px/1.35 Consolas,monospace;background:#26344a;color:#ecf3ff;border-radius:6px;padding:6px 8px;white-space:pre;box-shadow:0 2px 6px #0002}.wires{position:absolute;inset:0;z-index:1;pointer-events:none}.note{max-width:1600px;margin:0 auto 24px;color:#55647a;font-size:12px}a{color:inherit}@media(max-width:1640px){.scroll{overflow-x:auto}.board{margin:16px}.note{margin:0 16px 20px}}
+</style></head><body><header><h1>Генерация и обучение wake word — целевая архитектура</h1><div class="legend"><span><i class="dot green"></i>Chara на хосте</span><span><i class="dot purple"></i>WakewordTraining endpoint</span><span><i class="dot blue"></i>Parler и Vosk</span><span><i class="dot white"></i>Сохранённый артефакт</span><span>Тёмные подписи — примеры данных на переходах</span></div></header><div class="scroll"><main class="board"><div class="lane host"><span class="lane-label">ХОСТ · CHARA</span></div><div class="lane brain"><span class="lane-label">BRAINBOX · ДЕСАЙДЕРЫ</span></div><svg class="wires" width="1600" height="890" viewBox="0 0 1600 890"><defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#71839a"/></marker></defs><g fill="none" stroke="#71839a" stroke-width="2" marker-end="url(#a)">
+<path d="M120 135 V535"/><path d="M205 580 H255 V175 H290"/><path d="M465 175 H505 V535 H535"/><path d="M622 535 V255 H715"/><path d="M802 255 V535 H835"/><path d="M922 535 V300 H1010"/><path d="M1097 300 V375 H380 V220"/><path d="M1185 300 H1230"/><path d="M1318 265 V185"/><path d="M1405 145 H1470 V535 H1405"/><path d="M1230 580 H1185 V760 H1130"/><path d="M955 805 H885 V375 H820"/><path d="M645 375 H600 V760 H535"/><path d="M360 805 H290 V375 H205"/>
+</g></svg>
+<div class="node green" style="left:35px;top:75px"><strong>1. Запуск Chara</strong>Wake word, параметры, проверка ресурсов.</div>
+<div class="node purple" style="left:35px;top:535px"><strong>2. Похожие фразы</strong>WakewordTraining.negative_texts</div>
+<div class="data" style="left:38px;top:325px">computer · count 2000
+seed 42</div><div class="data" style="left:225px;top:300px">["commuter", ...]
+пример условный</div>
+<div class="node green" style="left:290px;top:130px"><strong>3. Подготовка cases</strong>Текст, голос, seed, класс и выборка. Пакеты до 50.</div>
+<div class="node blue" style="left:535px;top:535px"><strong>4. Parler</strong>Синтез речи для каждого примера.</div>
+<div class="data" style="left:430px;top:325px">voiceover_with_description(
+ text="Hi computer go.",
+ description="clear voice",
+ model="mini-v1", seed=42)</div>
+<div class="node green" style="left:715px;top:205px"><strong>5. Сохранить WAV</strong>Chara получает результат синтеза и сохраняет локальную копию.</div>
+<div class="data" style="left:590px;top:395px">BrainBox → хост
+sample_001.wav</div>
+<div class="node blue" style="left:835px;top:535px"><strong>6. Vosk</strong>Распознавание позитивных WAV.</div>
+<div class="data" style="left:757px;top:395px">transcribe_to_array(
+ file="sample_001.wav",
+ model="en")</div>
+<div class="node green" style="left:1010px;top:250px"><strong>7. Проверка и обрезка</strong>Vosk, обрезка позитивных WAV, нормализация обоих классов.</div>
+<div class="data" style="left:875px;top:395px">word: computer
+start: 0.35 · end: 0.9
+confidence: 0.94</div>
+<div class="data" style="left:570px;top:350px">если примеров не хватает → новый пакет</div>
+<div class="node white" style="left:1230px;top:250px"><strong>8. ZIP исходных WAV</strong>Четыре группы и метаданные. Отдельный артефакт на хосте.</div>
+<div class="node white" style="left:1230px;top:85px"><strong>Свой датасет</strong>Подготовленный пользователем ZIP также подаётся на аугментацию.</div>
+<div class="node purple" style="left:1230px;top:535px"><strong>9. Аугментация</strong>Новый endpoint: ZIP WAV → ZIP WAV.</div>
+<div class="data" style="left:1405px;top:345px">ZIP исходных WAV
+seed: 42
+rounds: 1</div>
+<div class="node white" style="left:955px;top:760px"><strong>10. ZIP зашумлённых WAV</strong>Скачивается и сохраняется на хосте.</div>
+<div class="data" style="left:1030px;top:680px">BrainBox → хост
+noisy-recordings.zip</div>
+<div class="node purple" style="left:645px;top:330px"><strong>11. Признаки</strong>Вычисление по зашумлённым WAV в BrainBox.</div>
+<div class="data" style="left:800px;top:620px">хост → BrainBox
+noisy-recordings.zip</div>
+<div class="node white" style="left:360px;top:760px"><strong>12. ZIP признаков</strong>4 файла NPY и manifest.json сохранены на хосте.</div>
+<div class="data" style="left:470px;top:625px">BrainBox → хост
+dataset.zip
+float32 · N × 16 × 96</div>
+<div class="node purple" style="left:35px;top:760px"><strong>13. Обучение</strong>WakewordTraining.train и экспорт модели.</div>
+<div class="node white" style="left:35px;top:330px"><strong>14. Модель и отчёты</strong>ONNX и метрики сохраняются на хосте.</div>
+<div class="data" style="left:230px;top:625px">хост → BrainBox
+dataset.zip + настройки</div>
+</main></div><p class="note">Схема показывает целевую архитектуру. Аугментацию и вычисление признаков предстоит разделить; форматы ZIP и примеры запросов показаны для обсуждения. Использование Chara не исключает BrainBox jobs: стандартные пайплайны Chara отправляют и собирают их внутри себя.</p></body></html>

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { OpenWakeWordDetector } from '../frontend/scripts/open-wake-word-detector.js'
-import { SilenceControllingWakeWordDetector } from '../frontend/scripts/kaia-frontend.js'
+import { SilenceControllingWakeWordDetector, Automaton, ContinuousCommandAutomaton, StatefulRecorder } from '../frontend/scripts/kaia-frontend.js'
 
 class FakeWorker {
     static latest
@@ -69,6 +69,52 @@ test('passes a selected resource model and computer keyword to the worker', asyn
     assert.equal(detector.detect(frame(4)), false)
     assert.equal(events.length, 1)
     assert.equal(events[0].payload.word, 'computer')
+})
+
+test('legacy automaton resets when speech continues after the wake word', async () => {
+    const events = []
+    const dispatcher = { push: event => events.push(event), subscribe () {} }
+    const statefulRecorder = new StatefulRecorder({ recorder: {}, dispatcher })
+    const automaton = new Automaton({
+        dispatcher, statefulRecorder,
+        silenceDetector: { detect: data => data.micTimestamp > 1001 ? 'Silence' : 'Sound' },
+        wakeWordDetector: { detect: data => data.micTimestamp === 0 },
+    })
+    for (const micTimestamp of [0, 500, 1001, 1200]) {
+        await automaton.process({ micTimestamp })
+    }
+    assert.equal(statefulRecorder.state, 'Standby')
+    assert.ok(!events.some(event => event.payload.sound_name === 'open'))
+})
+
+test('wake word starts recording immediately, preserving previous frames and short pauses', async () => {
+    const events = []
+    const actions = []
+    const dispatcher = { push: event => events.push(event), subscribe () {} }
+    const recorder = {
+        standbyBufferSeconds: 0.17,
+        observe: data => actions.push(['observe', data.micTimestamp]),
+        write: async data => actions.push(['write', data.micTimestamp]),
+        commit: async () => actions.push(['commit']),
+    }
+    const stateful = new StatefulRecorder({ recorder, dispatcher })
+    let activated = false
+    const automaton = new ContinuousCommandAutomaton({
+        dispatcher, statefulRecorder: stateful,
+        silenceDetector: { detect: () => 'Silence' },
+        wakeWordDetector: { detect: () => activated },
+    })
+    await automaton.process({ micTimestamp: 0 })
+    activated = true
+    await automaton.process({ micTimestamp: 32 })
+    assert.deepEqual(actions, [['observe', 0], ['write', 32]])
+    assert.equal(events.find(event => event.payload.sound_name === 'open')?.payload.sound_name, 'open')
+    await automaton.process({ micTimestamp: 512 })
+    assert.equal(stateful.state, 'Record')
+    await automaton.process({ micTimestamp: 1056 })
+    assert.equal(stateful.state, 'Record')
+    await automaton.process({ micTimestamp: 1536 })
+    assert.ok(actions.some(action => action[0] === 'commit'))
 })
 
 test('a pause discards partial audio and stale in-flight detections', async () => {
